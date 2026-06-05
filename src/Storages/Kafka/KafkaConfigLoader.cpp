@@ -18,6 +18,7 @@
 #include <Common/setThreadName.h>
 #include <chrdkafka_conf_sensitive.h>
 #include <algorithm>
+#include <unordered_set>
 
 namespace CurrentMetrics
 {
@@ -44,6 +45,12 @@ namespace KafkaSetting
     extern const KafkaSettingsString kafka_ssl_key_location;
     extern const KafkaSettingsString kafka_compression_codec;
     extern const KafkaSettingsInt64 kafka_compression_level;
+    extern const KafkaSettingsUInt64 kafka_producer_batch_size;
+    extern const KafkaSettingsUInt64 kafka_producer_batch_num_messages;
+    extern const KafkaSettingsUInt64 kafka_producer_linger_ms;
+    extern const KafkaSettingsUInt64 kafka_producer_queue_buffering_max_messages;
+    extern const KafkaSettingsUInt64 kafka_producer_queue_buffering_max_kbytes;
+    extern const KafkaSettingsInt64 kafka_producer_request_required_acks;
 }
 
 namespace ErrorCodes
@@ -334,6 +341,18 @@ void setKafkaConfigValue(cppkafka::Configuration & kafka_config, const String & 
     const String name = toKafkaPropertyName(key);
     if (from_sql_collection)
         checkSQLKafkaProperty(name, value);
+
+    /// librdkafka's minimum for these properties is >= 1. They are meant to fall back to the librdkafka
+    /// default when the corresponding ClickHouse setting is left at 0, so a literal "0" must not be forwarded.
+    static const std::unordered_set<String> non_zero_properties = {
+        "batch.size",
+        "batch.num.messages",
+        "linger.ms",
+        "queue.buffering.max.messages",
+        "queue.buffering.max.kbytes"};
+
+    if (non_zero_properties.contains(name) && value == "0")
+        return;
 
     kafka_config.set(name, value);
 }
@@ -744,6 +763,14 @@ cppkafka::Configuration KafkaConfigLoader::getProducerConfiguration(TKafkaStorag
     conf.set("client.id", params.client_id);
     conf.set("client.software.name", VERSION_NAME);
     conf.set("client.software.version", VERSION_DESCRIBE);
+
+    const auto & kafka_settings = storage.getKafkaSettings();
+    setKafkaConfigValue(conf, "batch.size", std::to_string(kafka_settings[KafkaSetting::kafka_producer_batch_size].value), /*from_sql_collection=*/false);
+    setKafkaConfigValue(conf, "batch.num.messages", std::to_string(kafka_settings[KafkaSetting::kafka_producer_batch_num_messages].value), /*from_sql_collection=*/false);
+    setKafkaConfigValue(conf, "linger.ms", std::to_string(kafka_settings[KafkaSetting::kafka_producer_linger_ms].value), /*from_sql_collection=*/false);
+    setKafkaConfigValue(conf, "queue.buffering.max.messages", std::to_string(kafka_settings[KafkaSetting::kafka_producer_queue_buffering_max_messages].value), /*from_sql_collection=*/false);
+    setKafkaConfigValue(conf, "queue.buffering.max.kbytes", std::to_string(kafka_settings[KafkaSetting::kafka_producer_queue_buffering_max_kbytes].value), /*from_sql_collection=*/false);
+    conf.set("request.required.acks", std::to_string(kafka_settings[KafkaSetting::kafka_producer_request_required_acks].value));
 
     updateConfigurationFromConfig(loadProducerConfig, conf, storage, params);
 
