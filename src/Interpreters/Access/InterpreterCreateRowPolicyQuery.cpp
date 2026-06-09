@@ -5,6 +5,7 @@
 #include <Access/Common/AccessFlags.h>
 #include <Access/Common/AccessRightsElement.h>
 #include <Access/RowPolicy.h>
+#include <Interpreters/Access/checkProtectedTargets.h>
 #include <Interpreters/Context.h>
 #include <Interpreters/executeDDLQueryOnCluster.h>
 #include <Interpreters/removeOnClusterClauseIfNeeded.h>
@@ -59,6 +60,9 @@ BlockIO InterpreterCreateRowPolicyQuery::execute()
 
     /// Must be done before replication: a DDL worker resolves a bare table name in its own current database.
     query.replaceEmptyDatabase(getContext()->getCurrentDatabase());
+
+    if (query.roles)
+        checkProtectedTargets(getContext(), *query.roles, /*block_self=*/true);
 
     if (!query.cluster.empty())
     {
