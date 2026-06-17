@@ -688,6 +688,7 @@ std::optional<StorageID> StorageMaterializedView::exchangeTargetTable(StorageID 
     /// the name of the temporary table of the refresh only to be dropped (see `dropTempTable`). The temporary table is
     /// not under the row policies of the target table at any time, with this check or without it.
     interpreter.setSkipRowPolicyCheck(true);
+    interpreter.setInternal(true);
     interpreter.execute();
 
     return exchange ? std::make_optional(fresh_table) : std::nullopt;
