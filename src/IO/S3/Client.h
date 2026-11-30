@@ -111,6 +111,8 @@ struct ClientSettings
     /// files.
     bool gcs_issue_compose_request = false;
     bool is_s3express_bucket = false;
+    /// When set, requests are signed by the signing service at this URL (see `AWSAuthV4DelegatedSigner`).
+    String signature_delegation_url = {};
 };
 
 /// Client that improves the client from the AWS SDK
@@ -318,6 +320,10 @@ private:
     void slowDownAfterRetryableError() const;
 
     void logConfiguration() const;
+
+    /// Replaces the signer provider built by the SDK constructor when `client_settings.signature_delegation_url` is set.
+    void delegateSigningIfConfigured();
+
     String initial_endpoint;
     std::shared_ptr<Aws::Auth::AWSCredentialsProvider> credentials_provider;
     PocoHTTPClientConfiguration client_configuration;

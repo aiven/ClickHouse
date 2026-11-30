@@ -1,0 +1,68 @@
+<clickhouse>
+    <storage_configuration>
+        <disks>
+            <!-- Positive: signing is delegated to the in-container proxy at /sign, reached over
+                 IPv6, which returns a correct SigV4 signature. The disk has no usable secret, so a
+                 request can only succeed if the signature came from the proxy. The space in the
+                 key prefix checks that the path is encoded once in the canonical request; the
+                 tiny single-part limit makes every write a multipart upload. -->
+            <s3_delegated>
+                <type>s3</type>
+                <endpoint>http://minio1:9001/root/data%20delegated/</endpoint>
+                <access_key_id>minio</access_key_id>
+                <secret_access_key>no-key</secret_access_key>
+                <region>us-east-1</region>
+                <signature_delegation_url>http://[::1]:8080/sign</signature_delegation_url>
+                <s3_max_single_part_upload_size>1</s3_max_single_part_upload_size>
+                <skip_access_check>true</skip_access_check>
+            </s3_delegated>
+            <!-- Negative: the proxy endpoint returns a deliberately wrong signature, so
+                 MinIO rejects the request with a signature/authorization error. -->
+            <s3_delegated_wrong>
+                <type>s3</type>
+                <endpoint>http://minio1:9001/root/data_delegated_wrong/</endpoint>
+                <access_key_id>minio</access_key_id>
+                <secret_access_key>no-key</secret_access_key>
+                <region>us-east-1</region>
+                <signature_delegation_url>http://127.0.0.1:8080/sign_wrong</signature_delegation_url>
+                <skip_access_check>true</skip_access_check>
+            </s3_delegated_wrong>
+            <!-- Fail closed: the proxy answers 404, so the request must not be sent at all. -->
+            <s3_delegated_unavailable>
+                <type>s3</type>
+                <endpoint>http://minio1:9001/root/data_delegated_unavailable/</endpoint>
+                <access_key_id>minio</access_key_id>
+                <secret_access_key>no-key</secret_access_key>
+                <region>us-east-1</region>
+                <signature_delegation_url>http://127.0.0.1:8080/missing</signature_delegation_url>
+                <skip_access_check>true</skip_access_check>
+            </s3_delegated_unavailable>
+        </disks>
+        <policies>
+            <s3_delegated_tiered>
+                <volumes>
+                    <local>
+                        <disk>default</disk>
+                    </local>
+                    <remote>
+                        <disk>s3_delegated</disk>
+                    </remote>
+                </volumes>
+            </s3_delegated_tiered>
+            <s3_delegated_wrong>
+                <volumes>
+                    <main>
+                        <disk>s3_delegated_wrong</disk>
+                    </main>
+                </volumes>
+            </s3_delegated_wrong>
+            <s3_delegated_unavailable>
+                <volumes>
+                    <main>
+                        <disk>s3_delegated_unavailable</disk>
+                    </main>
+                </volumes>
+            </s3_delegated_unavailable>
+        </policies>
+    </storage_configuration>
+</clickhouse>

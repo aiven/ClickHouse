@@ -27,6 +27,8 @@ struct S3Settings
     S3::S3AuthSettings auth_settings;
     S3::S3RequestSettings request_settings;
     std::optional<String> ca_path;
+    /// Set only for disks defined in the server configuration; not loaded or merged by the methods below.
+    String signature_delegation_url = {};
 
     /// Read all settings with from specified prefix in config. Expect settings name to start with "s3_".
     /// This method is useful when you need to get S3Settings for standalone S3 Client.
