@@ -390,6 +390,12 @@ void CertificateReloader::tryLoadImpl(const Poco::Util::AbstractConfiguration & 
 void CertificateReloader::tryReloadAll(const Poco::Util::AbstractConfiguration & config)
 {
     std::lock_guard lock{data_mutex};
+
+    /// The default server context can be created (and so registered) only once its certificate files exist.
+    /// A server that starts before they are written must pick them up here, or it never reloads them.
+    if (!data_index.contains(Poco::Net::SSLManager::CFG_SERVER_PREFIX))
+        tryLoadImpl(config, nullptr, Poco::Net::SSLManager::CFG_SERVER_PREFIX);
+
     for (auto & item : data_index)
         tryLoadImpl(config, item.second->ctx, item.first);
 }
