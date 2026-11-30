@@ -244,8 +244,14 @@ static void registerAzureObjectStorage(ObjectStorageFactory & factory)
         const std::string & config_prefix,
         const ContextPtr & context,
         bool /* skip_access_check */,
-        RemoteHostFilterCheck /* remote_host_filter_check */) -> ObjectStoragePtr
+        RemoteHostFilterCheck remote_host_filter_check) -> ObjectStoragePtr
     {
+        if (config.has(config_prefix + ".signature_delegation_url") && remote_host_filter_check != RemoteHostFilterCheck::None)
+            throw Exception(
+                ErrorCodes::ACCESS_DENIED,
+                "Setting `signature_delegation_url` of disk `{}` is only accepted from the server configuration",
+                name);
+
         auto azure_settings = AzureBlobStorage::getRequestSettings(config, config_prefix, context->getSettingsRef());
 
         /// AzureObjectStorage::getCommonKeyPrefix() was not implemented previousely by mistake and was always returning an empty string.
@@ -260,6 +266,7 @@ static void registerAzureObjectStorage(ObjectStorageFactory & factory)
             .auth_method = AzureBlobStorage::getAuthMethod(config, config_prefix),
             .client_options = AzureBlobStorage::getClientOptions(context, context->getSettingsRef(), *azure_settings, /*for_disk=*/ true)
         };
+        params.signature_delegation_url = AzureBlobStorage::getSignatureDelegationUrl(config, config_prefix, params.endpoint, params.auth_method);
 
         return std::make_shared<AzureObjectStorage>(
             name,

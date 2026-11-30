@@ -581,7 +581,8 @@ void AzureObjectStorage::removeObjectsIfExist(const StoredObjects & objects)
     auto client_ptr = client.get();
     auto blob_storage_log = BlobStorageLogWriter::create(name);
 
-    if (isAdlsGen2Endpoint(connection_params.endpoint))
+    /// A batch cannot be delegated: it is a container request, and the SDK changes its subrequests after they are signed.
+    if (isAdlsGen2Endpoint(connection_params.endpoint) || connection_params.isSignatureDelegated())
     {
         for (const auto & object : objects)
             removeObjectImpl(object, client_ptr, /*if_exists=*/ true, blob_storage_log);
@@ -724,6 +725,9 @@ void AzureObjectStorage::applyNewSettings(
     params.endpoint = AzureBlobStorage::processEndpoint(config, config_prefix);
     params.auth_method = AzureBlobStorage::getAuthMethod(config, config_prefix);
     params.client_options = AzureBlobStorage::getClientOptions(context, context->getSettingsRef(), *settings.get(), is_client_for_disk);
+    /// Tables also rebuild their client from a section of the server configuration; only disks delegate.
+    if (is_client_for_disk)
+        params.signature_delegation_url = AzureBlobStorage::getSignatureDelegationUrl(config, config_prefix, params.endpoint, params.auth_method);
 
     auto new_client = AzureBlobStorage::getContainerClient(params, /*readonly=*/ true);
     client.set(std::move(new_client));
