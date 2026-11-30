@@ -248,7 +248,9 @@ def test_table_lifecycle_against_reachable_backend(started_cluster, use_table_ca
         node.query(f"DETACH TABLE {db}.t")
         assert _tables(db) == []
         assert node.query(f"EXISTS TABLE {db}.t") == "0\n"
-        assert "already dropped/detached" in node.query_and_get_error(f"DETACH TABLE {db}.t")
+        # A detached table is invisible, so the interpreter rejects a second DETACH or DROP before
+        # it reaches the database engine, as upstream does.
+        assert "Code: 60." in node.query_and_get_error(f"DETACH TABLE {db}.t")
 
         node.query(f"ATTACH TABLE {db}.t")
         assert _tables(db) == ["t"]
@@ -256,7 +258,7 @@ def test_table_lifecycle_against_reachable_backend(started_cluster, use_table_ca
 
         node.query(f"DROP TABLE {db}.t")
         assert _tables(db) == []
-        assert "already dropped/detached" in node.query_and_get_error(f"DROP TABLE {db}.t")
+        assert "Code: 60." in node.query_and_get_error(f"DROP TABLE {db}.t")
         node.query(f"ATTACH TABLE {db}.t")
         assert node.query(f"SELECT count() FROM {db}.t") == "10\n"
 

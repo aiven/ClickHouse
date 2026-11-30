@@ -113,7 +113,7 @@ n/a — locking only. No new input, access check or secret.
   pointing at a blackhole address is connecting (about 6 s), and `DROP DATABASE` of such a
   database is prompt; the first check fails without the patch. Against a real PostgreSQL, with
   and without the table cache: `SHOW TABLES`, `INSERT`, `DETACH`, `ATTACH` (which picks up a new
-  column), `DROP`, the errors for repeated `DETACH`/`DROP`/`ATTACH`, and a table dropped in
+  column), `DROP`, the errors for a repeated `DETACH`, `DROP` or `ATTACH`, and a table dropped in
   PostgreSQL disappearing.
 - **Run:** `python -m ci.praktika run "integration" --test test_aiven_postgres_unlock`
 - **Evidence:** the blackhole scenario by hand on a local arm64 debug build (2 s timeout, 3
