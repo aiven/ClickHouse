@@ -59,6 +59,9 @@ struct StorageObjectStorageQuerySettings
 class StorageObjectStorageConfiguration
 {
 public:
+    /// Aiven `055`: the named collection the configuration was built from, if any.
+    std::optional<String> getNamedCollection() const { return named_collection_name; }
+
     using CredentialsConfigurationCallback = std::optional<std::function<std::shared_ptr<DataLake::IStorageCredentials>()>>;
 
     StorageObjectStorageConfiguration() = default;
@@ -389,6 +392,7 @@ protected:
     String schema_hash;
 
 private:
+    std::optional<String> named_collection_name;
     // Path used for reading, by default it is the same as `getRawPath`
     // When using `partition_strategy=hive`, a recursive reading pattern will be appended `'table_root/**.parquet'
     Path read_path;

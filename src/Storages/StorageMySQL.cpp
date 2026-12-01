@@ -83,9 +83,11 @@ StorageMySQL::StorageMySQL(
     const ConstraintsDescription & constraints_,
     const String & comment,
     ContextPtr context_,
-    const MySQLSettings & mysql_settings_)
+    const MySQLSettings & mysql_settings_,
+    std::optional<String> named_collection_)
     : StorageWithCommonVirtualColumns(table_id_)
     , WithContext(context_->getGlobalContext())
+    , named_collection_name(std::move(named_collection_))
     , remote_database_name(remote_database_name_)
     , remote_table_or_query(remote_table_or_query_)
     , replace_query{replace_query_}
@@ -525,6 +527,7 @@ StorageMySQL::Configuration StorageMySQL::processNamedCollectionResult(
     configuration.replace_query = named_collection.getOrDefault<UInt64>("replace_query", false);
     configuration.on_duplicate_clause = named_collection.getOrDefault<String>("on_duplicate_clause", "");
     configuration.ssl_params = getSSLParams(named_collection);
+    configuration.named_collection = named_collection.getName();
 
     storage_settings.loadFromNamedCollection(named_collection);
 
@@ -640,7 +643,8 @@ void registerStorageMySQL(StorageFactory & factory)
             args.constraints,
             args.comment,
             args.getContext(),
-            mysql_settings);
+            mysql_settings,
+            configuration.named_collection);
     },
     {
         .supports_settings = true,
