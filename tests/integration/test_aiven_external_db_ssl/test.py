@@ -317,18 +317,27 @@ def _dict_get(name):
 
 
 def test_postgres_dictionary(started_cluster):
+    # Aiven `036`: a PostgreSQL dictionary source must name a named collection.
     ca = _ca_pem()
     ip = started_cluster.postgres_ip
-
-    def source(host, tls):
-        return (
-            f"POSTGRESQL(host '{host}' port 5432 user '{pg_user}' password '{pg_pass}' db 'postgres' "
-            f"query 'SELECT id, id AS value FROM ssl_probe' {tls})"
+    collections = {
+        "pg_dict_nc": f"host = 'postgres1', ssl_mode = 'verify-full', sslrootcert_pem = '{ca}'",
+        "pg_dict_by_ip_nc": f"host = '{ip}', ssl_mode = 'verify-full', sslrootcert_pem = '{ca}'",
+        "pg_dict_both_nc": "host = 'postgres1', ssl_mode = 'verify-full', sslmode = 'require'",
+    }
+    for name, tls in collections.items():
+        node.query(f"DROP NAMED COLLECTION IF EXISTS {name}")
+        node.query(
+            f"CREATE NAMED COLLECTION {name} AS port = 5432, user = '{pg_user}', password = '{pg_pass}', "
+            f"database = 'postgres', {tls}"
         )
 
-    _create_dictionary("pg_dict", source("postgres1", f"ssl_mode 'verify-full' sslrootcert_pem '{ca}'"))
-    _create_dictionary("pg_dict_by_ip", source(ip, f"ssl_mode 'verify-full' sslrootcert_pem '{ca}'"))
-    _create_dictionary("pg_dict_both", source("postgres1", "ssl_mode 'verify-full' sslmode 'require'"))
+    def source(collection):
+        return f"POSTGRESQL(NAME {collection} query 'SELECT id, id AS value FROM ssl_probe')"
+
+    _create_dictionary("pg_dict", source("pg_dict_nc"))
+    _create_dictionary("pg_dict_by_ip", source("pg_dict_by_ip_nc"))
+    _create_dictionary("pg_dict_both", source("pg_dict_both_nc"))
     try:
         assert node.query(_dict_get("pg_dict")).strip() == str(PROBE_VALUE)
 
@@ -340,6 +349,8 @@ def test_postgres_dictionary(started_cluster):
     finally:
         for name in ("pg_dict", "pg_dict_by_ip", "pg_dict_both"):
             node.query(f"DROP DICTIONARY {name}")
+        for name in collections:
+            node.query(f"DROP NAMED COLLECTION {name}")
 
 
 # MySQL
