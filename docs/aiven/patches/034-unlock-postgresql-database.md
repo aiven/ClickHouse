@@ -63,7 +63,9 @@ database was connecting.
 - Every method copies what it needs from the guarded state under the lock (`database_name`, the
   table's entry in `cached_tables`, `detached_or_dropped`), talks to PostgreSQL without it, and
   takes it again to update the sets. `detachTable` and `dropTable` re-check `detached_or_dropped`
-  after the PostgreSQL check.
+  after the PostgreSQL check. `getCheckedTable` re-checks it before caching a fetched table, so
+  a `DETACH` that ran while it was fetching cannot leave the old structure in the cache for the
+  next `ATTACH`.
 - `getTablesIterator` reuses cached tables, fetches the others and caches them.
 - The cleaner does not connect when there is nothing to reconcile, and fetches the table list
   without the lock.
@@ -90,8 +92,7 @@ Conclusion: `still-needed-but-rewrite`
 - `system.databases`, `SHOW DATABASES` and `DROP DATABASE` no longer wait for an unreachable
   PostgreSQL server behind other queries on that database.
 - Queries that do need PostgreSQL still wait for its timeout, as before.
-- With `cached` tables, `SHOW TABLES` now reuses the cache (upstream re-fetched; the result is
-  the same).
+- With `cached` tables, `SHOW TABLES` reuses the cache, as upstream does.
 
 ```sql
 CREATE DATABASE pg ENGINE = PostgreSQL('10.255.255.1:5432', 'db', 'user', 'pass');  -- unreachable

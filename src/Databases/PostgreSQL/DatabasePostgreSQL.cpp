@@ -306,6 +306,10 @@ StoragePtr DatabasePostgreSQL::getCheckedTable(const String & table_name, Contex
     if (storage && cache_tables)
     {
         std::lock_guard lock(mutex);
+        /// The table may have been detached or dropped while the lock was released;
+        /// caching it now would make a later ATTACH return the old structure.
+        if (detached_or_dropped.contains(table_name))
+            return skip_detached ? StoragePtr{} : storage;
         LOG_TEST(log, "Cached table `{}`", table_name);
         /// Another thread may have cached it meanwhile; keep one instance.
         storage = cached_tables.try_emplace(table_name, storage).first->second;
