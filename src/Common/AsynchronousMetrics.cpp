@@ -201,8 +201,6 @@ AsynchronousMetrics::AsynchronousMetrics(
 
     openSensors();
     openBlockDevices();
-    openEDAC();
-    openSensorsChips();
 #endif
 }
 
@@ -1527,6 +1525,8 @@ void AsynchronousMetrics::update(TimePoint update_time, bool force_update)
             "The amount of memory used by the server process, that is also shared by another processes, in bytes."
             " ClickHouse does not use shared memory, but some memory can be labeled by OS as shared for its own reasons."
             " This metric does not make a lot of sense to watch, and it exists only for completeness reasons."};
+        new_values["MemorySwap"] = { data.swap,
+            "The amount of memory of the server process that was moved from physical memory to swap, in bytes." };
 #endif
         new_values["MemoryCode"] = { data.code,
             "The amount of virtual memory mapped for the pages of machine code of the server process, in bytes." };
@@ -1536,7 +1536,14 @@ void AsynchronousMetrics::update(TimePoint update_time, bool force_update)
             " This metric exists only for completeness reasons. I recommend to use the `MemoryResident` metric for monitoring."};
 
         if (update_rss)
+        {
+#if defined(OS_LINUX)
+            /// Aiven `041`: count swapped-out memory too, see `MemoryWorker::updateResidentMemoryThread`.
+            MemoryTracker::updateRSS(data.resident + data.swap);
+#else
             MemoryTracker::updateRSS(data.resident);
+#endif
+        }
     }
 
     {

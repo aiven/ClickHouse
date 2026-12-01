@@ -1334,7 +1334,7 @@ The threshold ratio for purging jemalloc relative to the memory available to Cli
 Duration in milliseconds that memory pressure must persist before dynamically adjusting jemalloc's `dirty_decay_ms`. When memory usage remains above the purge threshold for this period, automatic dirty page decay is disabled (`dirty_decay_ms=0`) to aggressively reclaim memory. When usage stays below the threshold for this period, the default decay behavior is restored. Set to 0 to disable dynamic adjustment and use jemalloc's default decay settings.
 )", 0) \
     DECLARE(Bool, memory_worker_correct_memory_tracker, 0, R"(
-Whether background memory worker should correct internal memory tracker based on the information from external sources like jemalloc and cgroups
+Whether background memory worker should correct internal memory tracker based on the information from external sources like jemalloc and cgroups. Aiven: swapped-out memory of the process (`/proc/self/status`) is added.
 )", 0) \
     DECLARE(Bool, memory_worker_use_cgroup, true, "Use current cgroup memory usage information to correct memory tracking.", 0) \
     DECLARE(Double, memory_worker_rss_speculative_reserve_ratio, getDefaultMemoryWorkerRssSpeculativeReserveRatio(), R"(
@@ -1370,6 +1370,7 @@ Writes to external storage through engines such as `S3`, `DataLake`, `MySQL`, `P
     DECLARE(String, aiven_reserved_replicated_database_prefixes, "", R"(Comma separated list of prohibited replicated database prefixes.)", 0) \
     DECLARE(String, aiven_user_with_indirect_database_creation, "", R"(Database creation for this user is simplified by setting necessary parameters automatically and prohibiting dangerous behaviour.)", 0) \
     DECLARE(String, aiven_cluster_database, "", R"(Database used as the reference for cluster-wide database creation.)", 0) \
+    DECLARE(String, aiven_dictionary_user, "default", R"(Aiven: the user that runs the queries of a dictionary with a `clickhouse` source on this server. A local source may name no other user.)", 0) \
     DECLARE(UInt64, parts_kill_delay_period, 30, R"(
 Period to completely remove parts for SharedMergeTree. Only available in ClickHouse Cloud
 )", 0) \

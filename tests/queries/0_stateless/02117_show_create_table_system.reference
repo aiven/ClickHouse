@@ -1241,6 +1241,7 @@ CREATE TABLE system.tables
     `target_database` String,
     `target_table` String,
     `definer` String,
+    `named_collection` String,
     `table` String ALIAS name
 )
 ENGINE = SystemTables

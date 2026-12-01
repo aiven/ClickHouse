@@ -39,9 +39,12 @@ public:
         const String & comment,
         ContextPtr context_,
         const String & remote_table_schema_ = "",
-        const String & on_conflict = "");
+        const String & on_conflict = "",
+        std::optional<String> named_collection_ = std::nullopt);
 
     String getName() const override { return "PostgreSQL"; }
+
+    std::optional<String> getNamedCollection() const override { return named_collection_name; }
 
     bool isExternalDatabase() const override { return true; }
 
@@ -75,6 +78,9 @@ public:
 
         std::vector<std::pair<String, UInt16>> addresses; /// Failover replicas.
         String addresses_expr;
+
+        /// Aiven `055`.
+        std::optional<String> named_collection;
     };
 
     /// `storage_settings` may be nullptr for callers that do not honor the `PostgreSQLSettings`
@@ -84,7 +90,10 @@ public:
         ASTs engine_args, ContextPtr context, PostgreSQLSettings * storage_settings,
         const StorageID * table_id = nullptr, const ASTSetQuery * settings = nullptr);
 
-    static Configuration processNamedCollectionResult(const NamedCollection & named_collection, PostgreSQLSettings * storage_settings, ContextPtr context_, bool require_table = true);
+    /// Aiven `036`: `additional_optional_arguments` lets the dictionary source reuse this parser.
+    static Configuration processNamedCollectionResult(
+        const NamedCollection & named_collection, PostgreSQLSettings * storage_settings, ContextPtr context_, bool require_table = true,
+        const Strings & additional_optional_arguments = {});
 
     /// Reads the TLS/SSL parameters from a named collection: `sslmode`, the certificate and key
     /// paths (`sslrootcert` / `sslcert` / `sslkey`) and their contents forms (`sslrootcert_pem` /
@@ -111,6 +120,7 @@ private:
     String remote_table_schema;
     String on_conflict;
     postgres::PoolWithFailoverPtr pool;
+    std::optional<String> named_collection_name;
 
     LoggerPtr log;
 };
