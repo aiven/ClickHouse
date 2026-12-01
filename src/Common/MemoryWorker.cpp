@@ -8,6 +8,7 @@
 #include <base/cgroupsv2.h>
 #include <base/getMemoryAmount.h>
 #include <Common/Jemalloc.h>
+#include <Common/MemoryStatisticsOS.h>
 #include <Common/MemoryTracker.h>
 #include <Common/OSThreadNiceValue.h>
 #include <Common/ProfileEvents.h>
@@ -828,6 +829,10 @@ void MemoryWorker::updateResidentMemoryThread()
     Int64 prev_resident = 0;
     std::unique_lock rss_update_lock(rss_update_mutex);
 
+#if defined(OS_LINUX)
+    MemoryStatisticsOS memory_stat;
+#endif
+
 #if USE_JEMALLOC
     /// First time we switched the state of purging dirty pages (purging -> not purging OR not purging -> purging)
     bool purging_dirty_pages = false;
@@ -845,6 +850,15 @@ void MemoryWorker::updateResidentMemoryThread()
             Stopwatch total_watch;
 
             Int64 resident = getMemoryUsage(first_run);
+
+            /// Aiven `041`: the memory tracker gets resident plus swapped-out memory. With swap on,
+            /// pages drift to swap, RSS drops, the tracker allows more allocations and more pages
+            /// go to swap, until swap is exhausted while the server believes it is under its limit.
+            /// Page cache sizing and jemalloc purging below still use `resident`.
+            Int64 resident_and_swap = resident;
+#if defined(OS_LINUX)
+            resident_and_swap += static_cast<Int64>(memory_stat.get().swap);
+#endif
 
             /// Speculatively reserve growth headroom on top of the observed RSS.
             /// `resident - prev_resident` is how much RSS actually grew during the last tick;
@@ -871,7 +885,7 @@ void MemoryWorker::updateResidentMemoryThread()
             /// overhead dominates the `resident - tracked` gap there.
             /// Skip speculation on the very first run: there is no previous interval to
             /// extrapolate from.
-            Int64 speculative_rss = resident;
+            Int64 speculative_rss = resident_and_swap;
             /// Speculation only influences the global hard-limit check in
             /// `MemoryTracker::allocImpl` (the `will_be_rss > current_hard_limit` branch),
             /// so it is only meaningful when a global hard limit is configured. When the
@@ -889,12 +903,12 @@ void MemoryWorker::updateResidentMemoryThread()
                 /// real resident, triggering false `MEMORY_LIMIT_EXCEEDED` decisions in
                 /// `MemoryTracker::allocImpl`. Clamp `tracked` to `0` first.
                 Int64 tracked = std::max<Int64>(0, total_memory_tracker.get());
-                Int64 delta = std::min(resident - prev_resident, resident - tracked);
+                Int64 delta = std::min(resident_and_swap - prev_resident, resident_and_swap - tracked);
                 /// Speculate only while real `resident` is still below the hard limit.
                 /// Once `resident >= current_hard_limit`, any positive allocation already
                 /// trips the `will_be_rss > current_hard_limit` branch in
                 /// `MemoryTracker::allocImpl`, so there is nothing left to reserve.
-                if (delta > 0 && resident < current_hard_limit)
+                if (delta > 0 && resident_and_swap < current_hard_limit)
                 {
                     /// The reservation can be at most `current_hard_limit - resident`:
                     /// reserving beyond the hard limit gains no early-throw power (any
@@ -902,7 +916,7 @@ void MemoryWorker::updateResidentMemoryThread()
                     /// reaches it). Capping the reservation *before* adding it to `resident`
                     /// also guarantees the signed `Int64` addition cannot overflow, even
                     /// with a very large configured ratio.
-                    const Int64 headroom = current_hard_limit - resident;
+                    const Int64 headroom = current_hard_limit - resident_and_swap;
                     double reserve_double = static_cast<double>(delta) * rss_speculative_reserve_ratio;
                     Int64 reserve = (reserve_double >= static_cast<double>(headroom))
                         ? headroom
@@ -910,7 +924,7 @@ void MemoryWorker::updateResidentMemoryThread()
                     speculative_rss += reserve;
                 }
             }
-            prev_resident = resident;
+            prev_resident = resident_and_swap;
             MemoryTracker::updateRSS(speculative_rss);
 
             if (page_cache)
@@ -983,9 +997,9 @@ void MemoryWorker::updateResidentMemoryThread()
             ///  - MemoryTracker stores a negative value
             ///  - `correct_tracker` is set to true
             if (first_run || total_memory_tracker.get() < 0) [[unlikely]]
-                MemoryTracker::updateAllocated(resident, /*log_change=*/true);
+                MemoryTracker::updateAllocated(resident_and_swap, /*log_change=*/true);
             else if (correct_tracker)
-                MemoryTracker::updateAllocated(resident, /*log_change=*/false);
+                MemoryTracker::updateAllocated(resident_and_swap, /*log_change=*/false);
 #else
             /// we don't update in the first run if we don't have jemalloc
             /// because we can only use resident memory information
@@ -993,7 +1007,7 @@ void MemoryWorker::updateResidentMemoryThread()
             /// so we rather ignore the potential difference caused by allocated memory
             /// before MemoryTracker initialization
             if (total_memory_tracker.get() < 0 || correct_tracker) [[unlikely]]
-                MemoryTracker::updateAllocated(resident, /*log_change=*/false);
+                MemoryTracker::updateAllocated(resident_and_swap, /*log_change=*/false);
 #endif
 
             /// Capture the settings generation before reading ratio/ceiling. We re-read
