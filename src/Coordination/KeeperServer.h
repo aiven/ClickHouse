@@ -1,5 +1,7 @@
 #pragma once
 
+#include <chrono>
+
 #include <Common/Stopwatch.h>
 #include <Coordination/InMemoryLogStore.h>
 #include <Coordination/KeeperStateMachine.h>
@@ -162,6 +164,9 @@ private:
 
     const bool create_snapshot_on_exit;
     const bool enable_reconfiguration;
+
+    /// Aiven `069`: when the server started or last changed its role, for `uptime` in `mntr`.
+    std::atomic<std::chrono::steady_clock::time_point> role_start_time{std::chrono::steady_clock::now()};
     const bool is_standalone_keeper;
 
 public:
