@@ -181,6 +181,8 @@ namespace
             {"storage_account_url", "connection_string"},
             {"user", "credentials.user"},
             {"password", "credentials.password"},
+            /// Aiven `031`: the `Kafka` alias replaces the collection's registry URL.
+            {"kafka_format_avro_schema_registry_url", "format_avro_schema_registry_url"},
         });
 
         for (const auto & [first, second] : equal_keys)
