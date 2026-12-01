@@ -42,9 +42,12 @@ public:
         const ConstraintsDescription & constraints_,
         const String & comment,
         ContextPtr context_,
-        const MySQLSettings & mysql_settings_);
+        const MySQLSettings & mysql_settings_,
+        std::optional<String> named_collection_ = std::nullopt);
 
     std::string getName() const override { return "MySQL"; }
+
+    std::optional<String> getNamedCollection() const override { return named_collection_name; }
 
     bool isExternalDatabase() const override { return true; }
 
@@ -82,6 +85,9 @@ public:
 
         Addresses addresses; /// Failover replicas.
         String addresses_expr;
+
+        /// Aiven `055`.
+        std::optional<String> named_collection;
     };
 
     static Configuration getConfiguration(
@@ -115,6 +121,7 @@ public:
         MultiEnum<MySQLDataTypesSupport> type_support);
 
 private:
+    std::optional<String> named_collection_name;
     friend class StorageMySQLSink;
 
     std::string remote_database_name;
