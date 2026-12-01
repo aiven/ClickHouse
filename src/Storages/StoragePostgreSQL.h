@@ -90,7 +90,10 @@ public:
         ASTs engine_args, ContextPtr context, PostgreSQLSettings * storage_settings,
         const StorageID * table_id = nullptr, const ASTSetQuery * settings = nullptr);
 
-    static Configuration processNamedCollectionResult(const NamedCollection & named_collection, PostgreSQLSettings * storage_settings, ContextPtr context_, bool require_table = true);
+    /// Aiven `036`: `additional_optional_arguments` lets the dictionary source reuse this parser.
+    static Configuration processNamedCollectionResult(
+        const NamedCollection & named_collection, PostgreSQLSettings * storage_settings, ContextPtr context_, bool require_table = true,
+        const Strings & additional_optional_arguments = {});
 
     /// Reads the TLS/SSL parameters from a named collection: `sslmode`, the certificate and key
     /// paths (`sslrootcert` / `sslcert` / `sslkey`) and their contents forms (`sslrootcert_pem` /
