@@ -66,6 +66,13 @@ logs the full registry URL, credentials included, at trace level on every schema
   names should look the same.
 - **Rung:** runtime guard in a list we extend (rung 4); the alias itself is rung 5.
 
+### Treat the alias as the canonical key for named collections {#decision-nc-override}
+
+- **Chosen:** list the pair in `areEquivalentKeys` (`NamedCollectionsHelpers.cpp`). 26.8 checks
+  that a table replacing a named collection's key has `SHOW NAMED COLLECTIONS SECRETS` and that the
+  key is not `NOT OVERRIDABLE`. Without the entry the alias replaced the registry URL with neither.
+- **Rung:** runtime guard in a list we extend (rung 4).
+
 ### Fix the log line here, offer it upstream {#decision-log-upstream}
 
 - **Chosen:** strip user info in the `LOG_TRACE`; it is a generic bug fix and a candidate
@@ -119,17 +126,20 @@ The patch hides a credential in output.
   | `SHOW CREATE`, `system.tables`, `system.query_log` | printed statement | `Kafka::SETTINGS_TO_HIDE` |
   | schema fetch trace log | server log | stripped user info |
   | `ENGINE = Kafka(nc, kafka_format_avro_schema_registry_url = ...)` | engine argument | not masked, same as upstream for the canonical name |
+  | `Kafka(nc) SETTINGS kafka_format_avro_schema_registry_url = ...` | named-collection override | `areEquivalentKeys` |
 
 - **Accepted risks:** the engine-argument form is not masked for either name; tracked.
 
 ## Tests {#tests}
 
-- **Paths:** `tests/queries/0_stateless/aiven_031_kafka_schema_registry_auth.sql`
+- **Paths:** `tests/queries/0_stateless/aiven_031_kafka_schema_registry_auth.sql`,
+  `tests/queries/0_stateless/aiven_031_kafka_schema_registry_named_collection.sh`
 - **Proves:** the alias is accepted and its password does not appear in
   `system.tables.create_table_query`. Without the patch `CREATE` fails with
-  `UNKNOWN_SETTING`. The log fix is covered by reading the code.
-- **Run:** `./tests/clickhouse-test aiven_031_kafka_schema_registry_auth`
-- **Evidence:** PASS on the 26.8 lane build (debug, local arm64 and Buildkite amd_debug). On the parent `CREATE` fails with `UNKNOWN_SETTING` (not re-run).
+  `UNKNOWN_SETTING`. The log fix is covered by reading the code. The named-collection test
+  shows the alias needs the same privilege as the canonical name and respects `NOT OVERRIDABLE`.
+- **Run:** `./tests/clickhouse-test aiven_031_kafka_schema_registry`
+- **Evidence:** PASS on the 26.8 lane build (debug, local arm64 and Buildkite amd_debug). On the parent `CREATE` fails with `UNKNOWN_SETTING` (not re-run). The named-collection test fails on the build without the `areEquivalentKeys` entry (local arm64).
 
 ## Rollback {#rollback}
 
