@@ -777,6 +777,7 @@ void registerDatabaseMaterializedPostgreSQL(DatabaseFactory & factory)
             configuration.username = safeGetLiteralValue<String>(positional_arguments[2], engine_name);
             configuration.password = safeGetLiteralValue<String>(positional_arguments[3], engine_name);
         }
+        StoragePostgreSQL::applySSLSettings(configuration.ssl, args.context->getSettingsRef());
 
         /// An internal metadata replay (server startup / restore, the same distinction
         /// `DatabaseDataLake` uses) must keep loading whatever definition was already persisted:

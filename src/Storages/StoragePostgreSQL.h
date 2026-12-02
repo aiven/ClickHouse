@@ -26,6 +26,7 @@ class NamedCollection;
 class ASTSetQuery;
 struct StorageID;
 struct PostgreSQLSettings;
+struct Settings;
 
 class StoragePostgreSQL final : public StorageWithCommonVirtualColumns
 {
@@ -99,6 +100,10 @@ public:
     /// rejected: it is only accepted from the server configuration file. The extracted arguments
     /// are removed from `arguments`.
     static postgres::ConnectionSSLParams extractSSLParamsFromArguments(ASTs & arguments, ContextPtr context_);
+
+    /// Aiven: fills in what the source leaves unset from the settings `postgresql_connection_pool_ssl_mode`
+    /// and `postgresql_connection_pool_ssl_root_cert`, each only if it is changed from its default.
+    static void applySSLSettings(postgres::ConnectionSSLParams & ssl, const Settings & settings);
 
     static ColumnsDescription getTableStructureFromData(
         const postgres::PoolWithFailoverPtr & pool_,

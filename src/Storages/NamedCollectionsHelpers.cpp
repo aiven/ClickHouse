@@ -167,6 +167,12 @@ namespace
             {"sslrootcert_pem", "sslrootcert"},
             {"sslcert_pem", "sslcert"},
             {"sslkey_pem", "sslkey"},
+            /// Aiven: the earlier names of the PostgreSQL and MySQL TLS keys, see `getUsedKeyName`.
+            {"ssl_mode", "sslmode"},
+            {"ssl_root_cert", "sslrootcert"},
+            {"ssl_root_cert", "sslrootcert_pem"},
+            {"ssl_root_cert", "ssl_ca"},
+            {"ssl_root_cert", "ssl_ca_pem"},
             {"nats_credentials", "nats_credential_file"},
             {"nats_url", "nats_server_list"},
             {"rabbitmq_host_port", "rabbitmq_address"},
@@ -227,6 +233,21 @@ namespace
 void checkNamedCollectionOverrideLock(const NamedCollection & collection, const std::string & key)
 {
     checkOverrideLockAndFindStoredKey(collection, key);
+}
+
+std::string getUsedKeyName(const NamedCollection & collection, const std::string & key, const std::string & old_key)
+{
+    const bool has_key = collection.has(key);
+    const bool has_old_key = collection.has(old_key);
+    if (!has_key || !has_old_key)
+        return has_old_key ? old_key : key;
+
+    const bool key_overridden = collection.isQueryOverridden(key);
+    const bool old_key_overridden = collection.isQueryOverridden(old_key);
+    if (key_overridden != old_key_overridden)
+        return key_overridden ? key : old_key;
+
+    throw Exception(ErrorCodes::BAD_ARGUMENTS, "`{}` and `{}` cannot be specified at the same time", key, old_key);
 }
 
 void checkNamedCollectionOverride(const NamedCollection & collection, const std::string & key, ContextPtr context)

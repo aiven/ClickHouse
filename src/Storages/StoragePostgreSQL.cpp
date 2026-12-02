@@ -66,6 +66,8 @@ namespace Setting
 {
     extern const SettingsBool external_table_functions_use_nulls;
     extern const SettingsUInt64 glob_expansion_max_elements;
+    extern const SettingsPostgreSQLSSLMode postgresql_connection_pool_ssl_mode;
+    extern const SettingsString postgresql_connection_pool_ssl_root_cert;
 }
 
 namespace PostgreSQLSetting
@@ -677,9 +679,10 @@ postgres::ConnectionSSLParams StoragePostgreSQL::getSSLParams(const NamedCollect
         return value;
     };
 
+    /// Aiven: `ssl_mode` and `ssl_root_cert` are the names of `sslmode` and `sslrootcert` in the previous Aiven release.
     postgres::ConnectionSSLParams ssl_params;
-    ssl_params.ssl_mode = named_collection.getOrDefault<String>("sslmode", "");
-    ssl_params.ssl_root_cert = get_path("sslrootcert", "sslrootcert_pem");
+    ssl_params.ssl_mode = named_collection.getOrDefault<String>(getUsedKeyName(named_collection, "sslmode", "ssl_mode"), "");
+    ssl_params.ssl_root_cert = get_path(getUsedKeyName(named_collection, "sslrootcert", "ssl_root_cert"), "sslrootcert_pem");
     ssl_params.ssl_cert = get_path("sslcert", "sslcert_pem");
     ssl_params.ssl_key = get_path("sslkey", "sslkey_pem");
     ssl_params.ssl_root_cert_pem = named_collection.getOrDefault<String>("sslrootcert_pem", "");
@@ -750,6 +753,15 @@ postgres::ConnectionSSLParams StoragePostgreSQL::extractSSLParamsFromArguments(A
     return ssl_params;
 }
 
+void StoragePostgreSQL::applySSLSettings(postgres::ConnectionSSLParams & ssl, const Settings & settings)
+{
+    if (ssl.ssl_mode.empty() && settings.isChanged("postgresql_connection_pool_ssl_mode"))
+        ssl.ssl_mode = SettingFieldPostgreSQLSSLModeTraits::toString(settings[Setting::postgresql_connection_pool_ssl_mode]);
+
+    if (ssl.ssl_root_cert.empty() && ssl.ssl_root_cert_pem.empty() && settings.isChanged("postgresql_connection_pool_ssl_root_cert"))
+        ssl.ssl_root_cert = settings[Setting::postgresql_connection_pool_ssl_root_cert];
+}
+
 StoragePostgreSQL::Configuration StoragePostgreSQL::processNamedCollectionResult(const NamedCollection & named_collection, PostgreSQLSettings * storage_settings, ContextPtr context_, bool require_table)
 {
     StoragePostgreSQL::Configuration configuration;
@@ -765,7 +777,8 @@ StoragePostgreSQL::Configuration StoragePostgreSQL::processNamedCollectionResult
 
     ValidateKeysMultiset<ExternalDatabaseEqualKeysSet> optional_arguments
         = {"schema", "on_conflict", "addresses_expr", "host", "hostname", "port", "use_table_cache",
-           "sslmode", "sslrootcert", "sslcert", "sslkey", "sslrootcert_pem", "sslcert_pem", "sslkey_pem"};
+           "sslmode", "sslrootcert", "sslcert", "sslkey", "sslrootcert_pem", "sslcert_pem", "sslkey_pem",
+           "ssl_mode", "ssl_root_cert"};
     if (storage_settings)
         for (const auto & name : storage_settings->getAllRegisteredNames())
             optional_arguments.insert(name);
@@ -867,6 +880,8 @@ StoragePostgreSQL::Configuration StoragePostgreSQL::getConfiguration(
         if (engine_args.size() >= 7)
             configuration.on_conflict = checkAndGetLiteralArgument<String>(engine_args[6], "on_conflict");
     }
+    applySSLSettings(configuration.ssl, context->getSettingsRef());
+
     for (const auto & address : configuration.addresses)
         context->getRemoteHostFilter().checkHostAndPort(address.first, toString(address.second));
 

@@ -41,7 +41,8 @@ namespace ErrorCodes
 static const ValidateKeysMultiset<ExternalDatabaseEqualKeysSet> dictionary_allowed_keys = {
     "host", "port", "user", "password", "db", "database", "table", "schema", "background_reconnect",
     "update_field", "update_lag", "invalidate_query", "query", "where", "name", "priority",
-    "sslmode", "sslrootcert", "sslcert", "sslkey", "sslrootcert_pem", "sslcert_pem", "sslkey_pem"};
+    "sslmode", "sslrootcert", "sslcert", "sslkey", "sslrootcert_pem", "sslcert_pem", "sslkey_pem",
+    "ssl_mode", "ssl_root_cert"};
 
 #if USE_LIBPQXX
 /// The source configuration of a dictionary created with a DDL query comes from the query itself, so
@@ -52,7 +53,7 @@ static const ValidateKeysMultiset<ExternalDatabaseEqualKeysSet> dictionary_allow
 static void checkNoSSLPaths(const Poco::Util::AbstractConfiguration & config, const std::string & prefix)
 {
     static const std::initializer_list<std::pair<std::string_view, std::string_view>> keys
-        = {{"sslrootcert", "sslrootcert_pem"}, {"sslcert", "sslcert_pem"}, {"sslkey", "sslkey_pem"}};
+        = {{"sslrootcert", "sslrootcert_pem"}, {"ssl_root_cert", "sslrootcert_pem"}, {"sslcert", "sslcert_pem"}, {"sslkey", "sslkey_pem"}};
 
     for (const auto & [key, contents_key] : keys)
     {
@@ -302,8 +303,17 @@ void registerDictionarySourcePostgreSQL(DictionarySourceFactory & factory)
             common_configuration.database = config.getString(fmt::format("{}.database", settings_config_prefix), config.getString(fmt::format("{}.db", settings_config_prefix), ""));
             common_configuration.schema = config.getString(fmt::format("{}.schema", settings_config_prefix), "");
             common_configuration.table_or_query = TableNameOrQuery(TableNameOrQuery::Type::TABLE, config.getString(fmt::format("{}.table", settings_config_prefix), ""));
-            common_configuration.ssl.ssl_mode = config.getString(fmt::format("{}.sslmode", settings_config_prefix), "");
-            common_configuration.ssl.ssl_root_cert = config.getString(fmt::format("{}.sslrootcert", settings_config_prefix), "");
+            /// Aiven: `ssl_mode` and `ssl_root_cert` are the names of `sslmode` and `sslrootcert` in the previous Aiven release.
+            const auto get_aliased = [&](const std::string & key, const std::string & old_key)
+            {
+                const auto path = settings_config_prefix + "." + key;
+                const auto old_path = settings_config_prefix + "." + old_key;
+                if (config.has(path) && config.has(old_path))
+                    throw Exception(ErrorCodes::BAD_ARGUMENTS, "`{}` and `{}` cannot be specified at the same time", key, old_key);
+                return config.getString(config.has(old_path) ? old_path : path, "");
+            };
+            common_configuration.ssl.ssl_mode = get_aliased("sslmode", "ssl_mode");
+            common_configuration.ssl.ssl_root_cert = get_aliased("sslrootcert", "ssl_root_cert");
             common_configuration.ssl.ssl_cert = config.getString(fmt::format("{}.sslcert", settings_config_prefix), "");
             common_configuration.ssl.ssl_key = config.getString(fmt::format("{}.sslkey", settings_config_prefix), "");
             common_configuration.ssl.ssl_root_cert_pem = config.getString(fmt::format("{}.sslrootcert_pem", settings_config_prefix), "");
@@ -359,6 +369,10 @@ void registerDictionarySourcePostgreSQL(DictionarySourceFactory & factory)
                 replicas_by_priority[0].emplace_back(common_configuration);
             }
         }
+        for (auto & [_, replicas] : replicas_by_priority)
+            for (auto & replica : replicas)
+                StoragePostgreSQL::applySSLSettings(replica.ssl, settings);
+
         if (created_from_ddl)
         {
             for (const auto & [_, replicas] : replicas_by_priority)

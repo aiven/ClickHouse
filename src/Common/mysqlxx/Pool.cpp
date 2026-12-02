@@ -17,6 +17,19 @@
 namespace mysqlxx
 {
 
+namespace
+{
+
+/// Aiven: `ssl_root_cert` is the name of `ssl_ca` in the previous Aiven release.
+std::string getCAPath(const std::string & ssl_ca, const std::string & ssl_root_cert)
+{
+    if (!ssl_ca.empty() && !ssl_root_cert.empty())
+        throw Poco::Exception("mysqlxx::Pool configuration: `ssl_ca` and `ssl_root_cert` cannot be specified at the same time");
+    return ssl_ca.empty() ? ssl_root_cert : ssl_ca;
+}
+
+}
+
 void Pool::Entry::incrementRefCount()
 {
     if (!data)
@@ -84,7 +97,9 @@ Pool::Pool(const Poco::Util::AbstractConfiguration & cfg, const std::string & co
                 ? cfg.getString(config_name + "." + key)
                 : cfg.getString(parent_config_name + "." + key, "");
         };
-        ssl_params.ca_path = get_ssl_param("ssl_ca");
+        if (cfg.has(config_name + ".ssl_mode") || cfg.has(parent_config_name + ".ssl_mode"))
+            ssl_params.mode = SSLParams::parseMode(get_ssl_param("ssl_mode"));
+        ssl_params.ca_path = getCAPath(get_ssl_param("ssl_ca"), get_ssl_param("ssl_root_cert"));
         ssl_params.cert_path = get_ssl_param("ssl_cert");
         ssl_params.key_path = get_ssl_param("ssl_key");
         ssl_params.ca_pem = get_ssl_param("ssl_ca_pem");
@@ -111,7 +126,9 @@ Pool::Pool(const Poco::Util::AbstractConfiguration & cfg, const std::string & co
 
         port = cfg.getInt(config_name + ".port", 0);
         socket = cfg.getString(config_name + ".socket", "");
-        ssl_params.ca_path = cfg.getString(config_name + ".ssl_ca", "");
+        if (cfg.has(config_name + ".ssl_mode"))
+            ssl_params.mode = SSLParams::parseMode(cfg.getString(config_name + ".ssl_mode"));
+        ssl_params.ca_path = getCAPath(cfg.getString(config_name + ".ssl_ca", ""), cfg.getString(config_name + ".ssl_root_cert", ""));
         ssl_params.cert_path = cfg.getString(config_name + ".ssl_cert", "");
         ssl_params.key_path = cfg.getString(config_name + ".ssl_key", "");
         ssl_params.ca_pem = cfg.getString(config_name + ".ssl_ca_pem", "");
@@ -327,7 +344,8 @@ void Pool::Entry::forceConnected() const
                 pool->rw_timeout,
                 pool->enable_local_infile,
                 pool->opt_reconnect,
-                pool->enable_compression);
+                pool->enable_compression,
+                pool->ssl_params.mode);
         }
         catch (mysqlxx::ConnectionFailed &)
         {
@@ -404,7 +422,8 @@ Pool::Connection * Pool::allocConnection(bool dont_throw_if_failed_first_time)
             rw_timeout,
             enable_local_infile,
             opt_reconnect,
-            enable_compression);
+            enable_compression,
+            ssl_params.mode);
     }
     catch (mysqlxx::ConnectionFailed & e)
     {

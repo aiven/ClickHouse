@@ -1,12 +1,29 @@
 #include <mysqlxx/SSLParams.h>
 
+#include <Common/Exception.h>
 #include <Common/TemporarySecretFile.h>
 
 #include <Poco/Exception.h>
 
 
+namespace DB::ErrorCodes
+{
+    extern const int BAD_ARGUMENTS;
+}
+
 namespace mysqlxx
 {
+
+SSLParams::Mode SSLParams::parseMode(const std::string & value)
+{
+    if (value == "disable")
+        return Mode::DISABLE;
+    if (value == "prefer")
+        return Mode::PREFER;
+    if (value == "verify-full")
+        return Mode::VERIFY_FULL;
+    throw DB::Exception(DB::ErrorCodes::BAD_ARGUMENTS, "Unexpected value of `ssl_mode`: '{}'. Possible values: 'disable', 'prefer', 'verify-full'", value);
+}
 
 namespace
 {

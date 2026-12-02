@@ -485,6 +485,19 @@ DECLARE_SETTING_ENUM_WITH_RENAME(InputFormatColumnMatchingCaseSensitivity, Forma
 
 DECLARE_SETTING_ENUM(SQLSecurityType)
 
+/// The values of the libpq `sslmode` connection option.
+enum class PostgreSQLSSLMode : uint8_t
+{
+    DISABLE,
+    ALLOW,
+    PREFER,
+    REQUIRE,
+    VERIFY_CA,
+    VERIFY_FULL,
+};
+
+DECLARE_SETTING_ENUM(PostgreSQLSSLMode)
+
 DECLARE_SETTING_ENUM(IdentifierQuotingRule)
 DECLARE_SETTING_ENUM(IdentifierQuotingStyle)
 

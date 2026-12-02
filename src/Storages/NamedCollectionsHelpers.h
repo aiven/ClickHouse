@@ -35,6 +35,11 @@ void checkNamedCollectionOverrideLock(const NamedCollection & collection, const 
 /// The context is required and must not be null: a caller that loads an already authorized object uses `checkNamedCollectionOverrideLock`.
 void checkNamedCollectionOverride(const NamedCollection & collection, const std::string & key, ContextPtr context);
 
+/// Aiven: returns which of the two names of the same key `collection` uses, `key` or its earlier name `old_key`.
+/// A value passed in the query under one name replaces a stored value under the other one; locks were checked
+/// when the override was applied, because the two names are equivalent keys. Throws if both are stored or both are passed.
+std::string getUsedKeyName(const NamedCollection & collection, const std::string & key, const std::string & old_key);
+
 /// Checks the overrides of the stored keys in the source of a dictionary at its creation, attachment or restore.
 /// `config_prefix` is the source configuration "<dict_root>.source.<type>" (e.g. "dictionary.source.clickhouse").
 /// Every key that replaces a stored key is checked with `checkNamedCollectionOverride` in `context`.

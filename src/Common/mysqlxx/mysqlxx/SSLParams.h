@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -24,6 +25,25 @@ namespace mysqlxx
   */
 struct SSLParams
 {
+    /// Aiven: the `ssl_mode` key of a MySQL source.
+    enum class Mode : uint8_t
+    {
+        /// Never use TLS; the credentials are not used.
+        DISABLE,
+        /// The behaviour of the client library: TLS is used if any credential is given, and a server
+        /// without TLS is accepted. Only the certificate chain is verified, and only if a CA is given;
+        /// the host name is not verified.
+        PREFER,
+        /// TLS is required, and the server certificate chain and host name are verified against
+        /// the CA, or the system CA store if no CA is given.
+        VERIFY_FULL,
+    };
+
+    /// Parses a value of the `ssl_mode` key: `disable`, `prefer` or `verify-full`. Throws on any other value.
+    static Mode parseMode(const std::string & value);
+
+    Mode mode = Mode::PREFER;
+
     std::string ca_path;
     std::string cert_path;
     std::string key_path;
