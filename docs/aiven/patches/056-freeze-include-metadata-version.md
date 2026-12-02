@@ -125,7 +125,10 @@ Conclusion: `still-needed-and-applies`
 - **New versus 26.3:** packed parts, which 26.3 does not have.
 - **Upstream tests edited:** `tests/integration/test_partition/test.py`,
   `test_partition_complex`: the two checksum assertions after `FREEZE` expect
-  `metadata_version.txt` in each frozen part.
+  `metadata_version.txt` in each frozen part. `tests/integration/test_merge_tree_s3/test.py`,
+  `test_freeze_unfreeze`, `test_freeze_system_unfreeze` and
+  `test_move_replace_partition_to_another_table`: the remote object counts after `FREEZE`
+  include one object for `metadata_version.txt` per frozen part that has the file.
 
 ## Security review {#security-review}
 
