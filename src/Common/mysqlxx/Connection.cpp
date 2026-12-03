@@ -53,10 +53,11 @@ Connection::Connection(
     unsigned rw_timeout,
     bool enable_local_infile,
     bool opt_reconnect,
-    bool enable_compression)
+    bool enable_compression,
+    SSLParams::Mode ssl_mode)
     : Connection()
 {
-    connect(db, server, user, password, port, socket, ssl_ca, ssl_cert, ssl_key, timeout, rw_timeout, enable_local_infile, opt_reconnect, enable_compression);
+    connect(db, server, user, password, port, socket, ssl_ca, ssl_cert, ssl_key, timeout, rw_timeout, enable_local_infile, opt_reconnect, enable_compression, ssl_mode);
 }
 
 Connection::Connection(const std::string & config_name)
@@ -84,7 +85,8 @@ void Connection::connect(const char* db,
     unsigned rw_timeout,
     bool enable_local_infile,
     bool opt_reconnect,
-    bool enable_compression)
+    bool enable_compression,
+    SSLParams::Mode ssl_mode)
 {
     if (is_connected)
         disconnect();
@@ -117,8 +119,18 @@ void Connection::connect(const char* db,
         throw ConnectionFailed(errorMessage(driver.get()), mysql_errno(driver.get()));
 
     /// Specifies particular ssl key and certificate if it needs
-    if (mysql_ssl_set(driver.get(), ifNotEmpty(ssl_key), ifNotEmpty(ssl_cert), ifNotEmpty(ssl_ca), nullptr, nullptr))
+    if (ssl_mode != SSLParams::Mode::DISABLE
+        && mysql_ssl_set(driver.get(), ifNotEmpty(ssl_key), ifNotEmpty(ssl_cert), ifNotEmpty(ssl_ca), nullptr, nullptr))
         throw ConnectionFailed(errorMessage(driver.get()), mysql_errno(driver.get()));
+
+    /// The client library does not verify the server certificate by default. Requesting the verification
+    /// also makes it refuse a server without TLS, and verifies the host name.
+    if (ssl_mode == SSLParams::Mode::VERIFY_FULL)
+    {
+        my_bool verify_server_cert = 1;
+        if (mysql_options(driver.get(), MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &verify_server_cert))
+            throw ConnectionFailed(errorMessage(driver.get()), mysql_errno(driver.get()));
+    }
 
     if (!mysql_real_connect(driver.get(), server, user, password, db, port, ifNotEmpty(socket), driver->client_flag))
         throw ConnectionFailed(errorMessage(driver.get()), mysql_errno(driver.get()));

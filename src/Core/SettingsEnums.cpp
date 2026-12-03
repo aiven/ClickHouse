@@ -445,6 +445,14 @@ IMPLEMENT_SETTING_ENUM(SQLSecurityType, ErrorCodes::BAD_ARGUMENTS,
      {"INVOKER", SQLSecurityType::INVOKER},
      {"NONE", SQLSecurityType::NONE}})
 
+IMPLEMENT_SETTING_ENUM(PostgreSQLSSLMode, ErrorCodes::BAD_ARGUMENTS,
+    {{"disable", PostgreSQLSSLMode::DISABLE},
+     {"allow", PostgreSQLSSLMode::ALLOW},
+     {"prefer", PostgreSQLSSLMode::PREFER},
+     {"require", PostgreSQLSSLMode::REQUIRE},
+     {"verify-ca", PostgreSQLSSLMode::VERIFY_CA},
+     {"verify-full", PostgreSQLSSLMode::VERIFY_FULL}})
+
 IMPLEMENT_SETTING_ENUM(
     GroupArrayActionWhenLimitReached,
     ErrorCodes::BAD_ARGUMENTS,

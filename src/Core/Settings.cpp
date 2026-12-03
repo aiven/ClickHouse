@@ -4797,18 +4797,26 @@ This query setting overwrites its server setting equivalent, see [max_partition_
     DECLARE(UInt64, postgresql_connection_pool_size, 16, R"(
 Connection pool size for PostgreSQL table engine and database engine.
 )", 0) \
-    DECLARE(UInt64, postgresql_connection_attempt_timeout, 2, R"(
+    DECLARE_WITH_ALIAS(UInt64, postgresql_connection_attempt_timeout, 2, R"(
 Connection timeout in seconds of a single attempt to connect PostgreSQL end-point.
 The value is passed as a `connect_timeout` parameter of the connection URL.
-)", 0) \
+)", 0, postgresql_connection_pool_connect_timeout) \
     DECLARE(UInt64, postgresql_connection_pool_wait_timeout, 5000, R"(
 Connection pool push/pop timeout on empty pool for PostgreSQL table engine and database engine. By default it will block on empty pool.
 )", 0) \
-    DECLARE(UInt64, postgresql_connection_pool_retries, 2, R"(
+    DECLARE_WITH_ALIAS(UInt64, postgresql_connection_pool_retries, 2, R"(
 Connection pool push/pop retries number for PostgreSQL table engine and database engine.
-)", 0) \
+)", 0, postgresql_connection_pool_max_tries) \
     DECLARE(Bool, postgresql_connection_pool_auto_close_connection, false, R"(
 Close connection before returning connection to the pool.
+)", 0) \
+    DECLARE(PostgreSQLSSLMode, postgresql_connection_pool_ssl_mode, PostgreSQLSSLMode::PREFER, R"(
+Aiven: the libpq `sslmode` of connections to PostgreSQL: `disable`, `allow`, `prefer`, `require`, `verify-ca` or `verify-full`.
+Used only when it is changed from the default and the source does not set `sslmode` itself.
+)", 0) \
+    DECLARE(String, postgresql_connection_pool_ssl_root_cert, "", R"(
+Aiven: path to the CA certificate that verifies the PostgreSQL server with `verify-ca` and `verify-full`.
+Used only when it is changed from the default and the source sets neither `sslrootcert` nor `sslrootcert_pem`.
 )", 0) \
     DECLARE(Float, postgresql_fault_injection_probability, 0.0f, R"(
 Approximate probability of failing internal (for replication) PostgreSQL queries. Valid value is in interval [0.0f, 1.0f]

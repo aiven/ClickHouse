@@ -64,7 +64,7 @@ std::string getPoolEntryName(const Poco::Util::AbstractConfiguration & config,
     auto credentials_part = [&](const std::string & prefix)
     {
         SipHash hash;
-        for (const auto & key : {"password", "ssl_ca", "ssl_cert", "ssl_key", "ssl_ca_pem", "ssl_cert_pem", "ssl_key_pem"})
+        for (const auto & key : {"password", "ssl_ca", "ssl_root_cert", "ssl_cert", "ssl_key", "ssl_ca_pem", "ssl_cert_pem", "ssl_key_pem"})
         {
             /// Frame every field with its length: a raw concatenation would let distinct tuples
             /// collapse to the same byte stream (`("ab", "c")` vs `("a", "bc")`) and alias the pools.
@@ -95,7 +95,8 @@ std::string getPoolEntryName(const Poco::Util::AbstractConfiguration & config,
         const bool opt_reconnect = get_bool_param(prefix, "opt_reconnect", MYSQLXX_DEFAULT_MYSQL_OPT_RECONNECT);
 
         return "&connect_timeout=" + std::to_string(connect_timeout) + "&rw_timeout=" + std::to_string(rw_timeout)
-            + "&local_infile=" + (local_infile ? "1" : "0") + "&opt_reconnect=" + (opt_reconnect ? "1" : "0");
+            + "&local_infile=" + (local_infile ? "1" : "0") + "&opt_reconnect=" + (opt_reconnect ? "1" : "0")
+            + "&ssl_mode=" + get_param(prefix, "ssl_mode");
     };
 
     if (config.has(config_name + ".replica"))

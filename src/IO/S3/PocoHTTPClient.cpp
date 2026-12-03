@@ -1,5 +1,6 @@
 #include <Poco/Timespan.h>
 #include <Poco/Net/NetException.h>
+#include <Poco/Net/Context.h>
 #include <Common/NetException.h>
 #include <Common/config_version.h>
 #include "config.h"
@@ -13,6 +14,7 @@
 #include <functional>
 
 #include <Common/logger_useful.h>
+#include <Common/maskURIPassword.h>
 #include <Common/Stopwatch.h>
 #include <Common/Throttler.h>
 #include <Common/re2.h>
@@ -89,6 +91,7 @@ namespace DB::ErrorCodes
     extern const int DNS_ERROR;
     extern const int AUTHENTICATION_FAILED;
     extern const int BAD_ARGUMENTS;
+    extern const int UNACCEPTABLE_URL;
 }
 
 namespace HistogramMetrics
@@ -120,6 +123,7 @@ PocoHTTPClientConfiguration::PocoHTTPClientConfiguration(
     bool s3_slow_all_threads_after_network_error_,
     bool s3_slow_all_threads_after_retryable_error_,
     bool enable_s3_requests_logging_,
+    const std::optional<String> & ca_path_,
     bool for_disk_s3_,
     std::optional<std::string> opt_disk_name_,
     bool s3_use_adaptive_timeouts_,
@@ -133,6 +137,7 @@ PocoHTTPClientConfiguration::PocoHTTPClientConfiguration(
     , s3_slow_all_threads_after_network_error(s3_slow_all_threads_after_network_error_)
     , s3_slow_all_threads_after_retryable_error(s3_slow_all_threads_after_retryable_error_)
     , enable_s3_requests_logging(enable_s3_requests_logging_)
+    , ca_path(ca_path_)
     , for_disk_s3(for_disk_s3_)
     , opt_disk_name(opt_disk_name_)
     , request_throttler(request_throttler_)
@@ -202,6 +207,17 @@ void PocoHTTPClientConfiguration::updateSchemeAndRegion()
     }
 }
 
+static Poco::AutoPtr<Poco::Net::Context> makeCAContext(const std::optional<String> & ca_path)
+{
+    if (!ca_path.has_value())
+        return {};
+
+    /// loadDefaultCAs = false: the supplied CA bundle is the sole trust anchor, which is the
+    /// purpose of the per-disk ca_path.
+    return Poco::AutoPtr<Poco::Net::Context>(new Poco::Net::Context(
+        Poco::Net::Context::Usage::TLSV1_2_CLIENT_USE, ca_path.value(), Poco::Net::Context::VERIFY_RELAXED, 9, false));
+}
+
 static ConnectionTimeouts getTimeoutsFromConfiguration(const PocoHTTPClientConfiguration & client_configuration)
 {
     return ConnectionTimeouts()
@@ -226,6 +242,8 @@ PocoHTTPClient::PocoHTTPClient(const PocoHTTPClientConfiguration & client_config
     , http_max_field_value_size(client_configuration.http_max_field_value_size)
     , enable_s3_requests_logging(client_configuration.enable_s3_requests_logging)
     , for_disk_s3(client_configuration.for_disk_s3)
+    , ca_path(client_configuration.ca_path)
+    , ca_context(makeCAContext(client_configuration.ca_path))
     , request_throttler(client_configuration.request_throttler)
     , extra_headers(client_configuration.extra_headers)
 {
@@ -559,7 +577,8 @@ void PocoHTTPClient::makeRequestInternalImpl(
                 target_uri,
                 getTimeouts(method, first_attempt, /*first_byte*/ true),
                 proxy_configuration,
-                &connect_time);
+                &connect_time,
+                ca_context);
 
             /// In case of error this address will be written to logs
             request.SetResolvedRemoteHost(session->getResolvedAddress());
@@ -682,7 +701,24 @@ void PocoHTTPClient::makeRequestInternalImpl(
             if (poco_response.getStatus() == Poco::Net::HTTPResponse::HTTP_TEMPORARY_REDIRECT)
             {
                 auto location = poco_response.get("location");
-                remote_host_filter.checkURL(Poco::URI(location));
+                Poco::URI location_uri(location);
+                remote_host_filter.checkURL(location_uri);
+
+                /// A request that started over HTTPS must not continue over plain HTTP, at any hop.
+                Poco::URI initial_uri(request.GetUri().GetURIString());
+                if (initial_uri.getScheme() == "https" && location_uri.getScheme() == "http")
+                {
+                    std::string masked_initial = initial_uri.toString();
+                    std::string masked_location = location;
+                    maskURICredentials(masked_initial);
+                    maskURICredentials(masked_location);
+                    throw Exception(
+                        ErrorCodes::UNACCEPTABLE_URL,
+                        "Redirect from HTTPS to HTTP is not allowed for security reasons. "
+                        "Initial URL: {}, redirect URL: {}.",
+                        masked_initial, masked_location);
+                }
+
                 uri = location;
                 if (enable_s3_requests_logging)
                     LOG_TEST(log, "Redirecting request to new location: {}", location);

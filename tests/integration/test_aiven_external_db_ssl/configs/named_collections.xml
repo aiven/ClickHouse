@@ -1,0 +1,48 @@
+<clickhouse>
+    <named_collections>
+        <!-- The shape of a managed collection: the TLS keys under their earlier names, every key locked. -->
+        <pg_managed>
+            <host overridable="false">postgres1</host>
+            <port overridable="false">5432</port>
+            <user overridable="false">postgres</user>
+            <password overridable="false">ClickHouse_PostgreSQL_P@ssw0rd</password>
+            <database overridable="false">postgres</database>
+            <table overridable="false">ssl_probe</table>
+            <ssl_mode overridable="false">verify-full</ssl_mode>
+            <ssl_root_cert overridable="false">/etc/clickhouse-server/aiven_external_db_ca.crt</ssl_root_cert>
+        </pg_managed>
+
+        <mysql_managed>
+            <host overridable="false">mysql80</host>
+            <port overridable="false">3306</port>
+            <user overridable="false">root</user>
+            <password overridable="false">ClickHouse_MySQL_P@ssw0rd</password>
+            <database overridable="false">clickhouse</database>
+            <table overridable="false">ssl_probe</table>
+            <ssl_mode overridable="false">verify-full</ssl_mode>
+            <ssl_root_cert overridable="false">/etc/clickhouse-server/aiven_external_db_ca.crt</ssl_root_cert>
+        </mysql_managed>
+
+        <!-- Connection coordinates only; the TLS keys are passed in the queries. -->
+        <mysql_ssl>
+            <host>mysql80</host>
+            <port>3306</port>
+            <user>root</user>
+            <password>ClickHouse_MySQL_P@ssw0rd</password>
+            <database>clickhouse</database>
+            <table>ssl_probe</table>
+        </mysql_ssl>
+
+        <!-- The CA under both of its names. -->
+        <mysql_both_ca>
+            <host>mysql80</host>
+            <port>3306</port>
+            <user>root</user>
+            <password>ClickHouse_MySQL_P@ssw0rd</password>
+            <database>clickhouse</database>
+            <table>ssl_probe</table>
+            <ssl_ca>/etc/clickhouse-server/aiven_external_db_ca.crt</ssl_ca>
+            <ssl_root_cert>/etc/clickhouse-server/aiven_external_db_ca.crt</ssl_root_cert>
+        </mysql_both_ca>
+    </named_collections>
+</clickhouse>

@@ -46,6 +46,7 @@ namespace Setting
 
 namespace ErrorCodes
 {
+    extern const int ACCESS_DENIED;
     extern const int NO_ELEMENTS_IN_CONFIG;
     extern const int UNKNOWN_ELEMENT_IN_CONFIG;
     extern const int BAD_ARGUMENTS;
@@ -187,6 +188,14 @@ static void registerS3ObjectStorage(ObjectStorageFactory & factory)
                 context->getGlobalContext()->getRemoteHostFilter(),
                 /* throw_on_error */ remote_host_filter_check == RemoteHostFilterCheck::Enforce))
             warnAboutDiskNotAllowedByRemoteHostFilter(name, uri, context->getGlobalContext());
+        /// A delegated signature is made with the server's signing identity, so the setting is accepted
+        /// only from the server configuration, also when loading existing metadata.
+        settings->signature_delegation_url = config.getString(config_prefix + ".signature_delegation_url", "");
+        if (!settings->signature_delegation_url.empty() && remote_host_filter_check != RemoteHostFilterCheck::None)
+            throw Exception(
+                ErrorCodes::ACCESS_DENIED,
+                "Setting `signature_delegation_url` of disk `{}` is only accepted from the server configuration",
+                name);
         auto client = getClient(endpoint, *settings, context, /* for_disk_s3 */ true, name);
         auto key_generator = getKeyGenerator(uri, config, config_prefix);
 
@@ -235,8 +244,14 @@ static void registerAzureObjectStorage(ObjectStorageFactory & factory)
         const std::string & config_prefix,
         const ContextPtr & context,
         bool /* skip_access_check */,
-        RemoteHostFilterCheck /* remote_host_filter_check */) -> ObjectStoragePtr
+        RemoteHostFilterCheck remote_host_filter_check) -> ObjectStoragePtr
     {
+        if (config.has(config_prefix + ".signature_delegation_url") && remote_host_filter_check != RemoteHostFilterCheck::None)
+            throw Exception(
+                ErrorCodes::ACCESS_DENIED,
+                "Setting `signature_delegation_url` of disk `{}` is only accepted from the server configuration",
+                name);
+
         auto azure_settings = AzureBlobStorage::getRequestSettings(config, config_prefix, context->getSettingsRef());
 
         /// AzureObjectStorage::getCommonKeyPrefix() was not implemented previousely by mistake and was always returning an empty string.
@@ -251,6 +266,7 @@ static void registerAzureObjectStorage(ObjectStorageFactory & factory)
             .auth_method = AzureBlobStorage::getAuthMethod(config, config_prefix),
             .client_options = AzureBlobStorage::getClientOptions(context, context->getSettingsRef(), *azure_settings, /*for_disk=*/ true)
         };
+        params.signature_delegation_url = AzureBlobStorage::getSignatureDelegationUrl(config, config_prefix, params.endpoint, params.auth_method);
 
         return std::make_shared<AzureObjectStorage>(
             name,

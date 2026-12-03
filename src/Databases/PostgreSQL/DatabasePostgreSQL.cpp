@@ -637,6 +637,7 @@ void registerDatabasePostgreSQL(DatabaseFactory & factory)
             if (!is_deprecated_syntax && positional_arguments.size() >= 6)
                 use_table_cache = safeGetLiteralValue<UInt8>(positional_arguments[5], engine_name);
         }
+        StoragePostgreSQL::applySSLSettings(configuration.ssl, args.context->getSettingsRef());
 
         /// Enforce the server's outbound-host policy, exactly like the table engine and the table
         /// function do in `StoragePostgreSQL::getConfiguration`: a user must not be able to reach a
