@@ -11,6 +11,7 @@
 #include <functional>
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 
 
 namespace DB
@@ -36,6 +37,10 @@ public:
 
     void registerDiskType(const String & disk_type, Creator creator, Documentation documentation = {});
 
+    /// Declares that this disk type's creator honours `soft_delete`; every other type is rejected
+    /// when the flag is set. Call it wherever the type is registered, so the two cannot drift apart.
+    void markSoftDeleteCapable(const String & disk_type);
+
     /// Returns the names of all registered disk types.
     std::vector<String> getAllRegisteredNames() const; // STYLE_CHECK_ALLOW_STD_CONTAINERS
 
@@ -60,6 +65,7 @@ private:
 
     /// Embedded documentation, keyed by disk type.
     std::unordered_map<String, Documentation> documentations;
+    std::unordered_set<String> soft_delete_capable_types;
 };
 
 }
