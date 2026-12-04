@@ -5,6 +5,7 @@
 #if USE_AZURE_BLOB_STORAGE
 
 #include <Common/assert_cast.h>
+#include <Common/typeid_cast.h>
 #include <Storages/ObjectStorage/Azure/Configuration.h>
 #include <azure/storage/common/storage_credential.hpp>
 #include <Storages/NamedCollectionsHelpers.h>
@@ -350,9 +351,16 @@ void AzureStorageParsedArguments::fromDisk(DiskPtr disk, ASTs & args, ContextPtr
     /// See `S3StorageParsedArguments::fromDisk` and issue #89300 for the rationale.
     while (auto inner = object_storage->getUnderlying())
         object_storage = std::move(inner);
-    const auto & azure_object_storage = assert_cast<const AzureObjectStorage &>(*object_storage);
+    /// A disk with `soft_delete` reports type Azure but does not expose its Azure object storage.
+    const auto * azure_object_storage = typeid_cast<const AzureObjectStorage *>(object_storage.get());
+    if (!azure_object_storage)
+        throw Exception(
+            ErrorCodes::BAD_ARGUMENTS,
+            "Disk `{}` cannot be used as a table storage: its object storage is `{}`, but a plain Azure object storage is required",
+            disk->getName(),
+            object_storage->getName());
 
-    connection_params = azure_object_storage.getConnectionParameters();
+    connection_params = azure_object_storage->getConnectionParameters();
     ParseFromDiskResult parsing_result = parseFromDisk(args, with_structure, context, disk->getPath());
 
     blob_path = "/" + parsing_result.path_suffix;
