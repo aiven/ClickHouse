@@ -1,0 +1,37 @@
+<clickhouse>
+    <storage_configuration>
+        <disks>
+            <remote_storage>
+                <type>s3</type>
+                <endpoint>http://minio1:9001/root/data/zero_copy/</endpoint>
+                <access_key_id>minio</access_key_id>
+                <secret_access_key>ClickHouse_Minio_P@ssw0rd</secret_access_key>
+                <soft_delete>1</soft_delete>
+            </remote_storage>
+            <remote_cache>
+                <type>cache</type>
+                <disk>remote_storage</disk>
+                <path>/var/lib/clickhouse/remote_cache/</path>
+                <max_size>104857600</max_size>
+            </remote_cache>
+            <remote>
+                <type>encrypted</type>
+                <disk>remote_cache</disk>
+                <path>encrypted/</path>
+                <key>1234567812345678</key>
+            </remote>
+        </disks>
+        <policies>
+            <tiered>
+                <volumes>
+                    <remote>
+                        <disk>remote</disk>
+                    </remote>
+                </volumes>
+            </tiered>
+        </policies>
+    </storage_configuration>
+    <merge_tree>
+        <allow_remote_fs_zero_copy_replication>1</allow_remote_fs_zero_copy_replication>
+    </merge_tree>
+</clickhouse>
