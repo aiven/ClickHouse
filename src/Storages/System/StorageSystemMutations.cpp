@@ -9,6 +9,7 @@
 #include <Storages/StorageProxy.h>
 #include <Storages/MergeTree/MergeTreeData.h>
 #include <Storages/MergeTree/MergeTreeMutationStatus.h>
+#include <Storages/MutationCommands.h>
 #include <Storages/VirtualColumnUtils.h>
 #include <Access/ContextAccess.h>
 #include <Databases/IDatabase.h>
@@ -181,7 +182,7 @@ void StorageSystemMutations::fillData(MutableColumns & res_columns, ContextPtr c
             res_columns[col_num++]->insert(table);
 
             res_columns[col_num++]->insert(status.id);
-            res_columns[col_num++]->insert(status.command);
+            res_columns[col_num++]->insert(formatMutationCommandForDisplay(status.command));
             res_columns[col_num++]->insert(UInt64(status.create_time));
             res_columns[col_num++]->insert(UInt64(status.finish_time));
             res_columns[col_num++]->insert(block_partition_ids);
