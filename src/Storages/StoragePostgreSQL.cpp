@@ -102,12 +102,14 @@ StoragePostgreSQL::StoragePostgreSQL(
     const String & comment,
     ContextPtr context_,
     const String & remote_table_schema_,
-    const String & on_conflict_)
+    const String & on_conflict_,
+    std::optional<String> named_collection_)
     : StorageWithCommonVirtualColumns(table_id_)
     , remote_table_or_query(remote_table_or_query_)
     , remote_table_schema(remote_table_schema_)
     , on_conflict(on_conflict_)
     , pool(std::move(pool_))
+    , named_collection_name(std::move(named_collection_))
     , log(getLogger("StoragePostgreSQL (" + table_id_.getFullTableName() + ")"))
 {
     StorageInMemoryMetadata storage_metadata;
@@ -762,7 +764,9 @@ void StoragePostgreSQL::applySSLSettings(postgres::ConnectionSSLParams & ssl, co
         ssl.ssl_root_cert = settings[Setting::postgresql_connection_pool_ssl_root_cert];
 }
 
-StoragePostgreSQL::Configuration StoragePostgreSQL::processNamedCollectionResult(const NamedCollection & named_collection, PostgreSQLSettings * storage_settings, ContextPtr context_, bool require_table)
+StoragePostgreSQL::Configuration StoragePostgreSQL::processNamedCollectionResult(
+    const NamedCollection & named_collection, PostgreSQLSettings * storage_settings, ContextPtr context_, bool require_table,
+    const Strings & additional_optional_arguments)
 {
     StoragePostgreSQL::Configuration configuration;
     ValidateKeysMultiset<ExternalDatabaseEqualKeysSet> required_arguments = {"user", "username", "password", "database", "db"};
@@ -782,6 +786,8 @@ StoragePostgreSQL::Configuration StoragePostgreSQL::processNamedCollectionResult
     if (storage_settings)
         for (const auto & name : storage_settings->getAllRegisteredNames())
             optional_arguments.insert(name);
+    for (const auto & name : additional_optional_arguments)
+        optional_arguments.insert(name);
 
     validateNamedCollection<ValidateKeysMultiset<ExternalDatabaseEqualKeysSet>>(named_collection, required_arguments, optional_arguments);
 
@@ -813,6 +819,7 @@ StoragePostgreSQL::Configuration StoragePostgreSQL::processNamedCollectionResult
     configuration.on_conflict = named_collection.getOrDefault<String>("on_conflict", "");
 
     configuration.ssl = getSSLParams(named_collection);
+    configuration.named_collection = named_collection.getName();
 
     if (storage_settings)
         storage_settings->loadFromNamedCollection(named_collection);
@@ -926,7 +933,8 @@ void registerStoragePostgreSQL(StorageFactory & factory)
             args.comment,
             args.getContext(),
             configuration.schema,
-            configuration.on_conflict);
+            configuration.on_conflict,
+            configuration.named_collection);
     },
     {
         .supports_settings = true,

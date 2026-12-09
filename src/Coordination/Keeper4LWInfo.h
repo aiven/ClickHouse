@@ -33,6 +33,9 @@ struct Keeper4LWInfo
     uint64_t synced_non_voting_follower_count;
 
     std::optional<uint64_t> leader_uptime_ms;
+
+    /// Aiven `069`: since start or the last role change.
+    uint64_t uptime_ms{0};
     uint64_t sum_leader_unavailable_time_ms;
     uint64_t cnt_leader_unavailable_time;
     std::optional<uint64_t> last_leader_unavailable_time_ms;

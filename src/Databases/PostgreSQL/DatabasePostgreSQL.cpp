@@ -139,13 +139,17 @@ String DatabasePostgreSQL::formatTableName(const String & table_name, bool quote
 
 bool DatabasePostgreSQL::empty() const
 {
-    std::lock_guard lock(mutex);
+    std::unordered_set<std::string> local_detached_or_dropped;
+    {
+        std::lock_guard lock(mutex);
+        local_detached_or_dropped = detached_or_dropped;
+    }
 
     auto connection_holder = pool->get();
     auto tables_list = fetchPostgreSQLTablesList(connection_holder->get(), configuration.schema);
 
     for (const auto & table_name : tables_list)
-        if (!detached_or_dropped.contains(table_name))
+        if (!local_detached_or_dropped.contains(table_name))
             return false;
 
     return true;
@@ -154,9 +158,18 @@ bool DatabasePostgreSQL::empty() const
 
 DatabaseTablesIteratorPtr DatabasePostgreSQL::getTablesIterator(ContextPtr local_context, const FilterByNameFunction & /* filter_by_table_name */, bool /* skip_not_loaded */) const
 {
-    std::lock_guard lock(mutex);
-    Tables tables;
+    String local_database_name;
+    std::unordered_set<std::string> local_detached_or_dropped;
+    Tables local_cached_tables;
+    {
+        std::lock_guard lock(mutex);
+        local_database_name = database_name;
+        local_detached_or_dropped = detached_or_dropped;
+        if (cache_tables)
+            local_cached_tables = cached_tables;
+    }
 
+    Tables tables;
     /// Do not allow to throw here, because this might be, for example, a query to system.tables.
     /// It must not fail on case of some postgres error.
     try
@@ -165,15 +178,29 @@ DatabaseTablesIteratorPtr DatabasePostgreSQL::getTablesIterator(ContextPtr local
         auto table_names = fetchPostgreSQLTablesList(connection_holder->get(), configuration.schema);
 
         for (const auto & table_name : table_names)
-            if (!detached_or_dropped.contains(table_name))
-                tables[table_name] = fetchTable(table_name, local_context, true);
+        {
+            if (local_detached_or_dropped.contains(table_name))
+                continue;
+            if (auto it = local_cached_tables.find(table_name); it != local_cached_tables.end())
+                tables[table_name] = it->second;
+            else if (auto storage = fetchTable(table_name, local_database_name, local_context))
+                tables[table_name] = storage;
+        }
     }
     catch (...)
     {
         tryLogCurrentException(__PRETTY_FUNCTION__, "", toleratedConnectionFailureLogLevel());
     }
 
-    return std::make_unique<DatabaseTablesSnapshotIterator>(tables, database_name);
+    if (cache_tables)
+    {
+        std::lock_guard lock(mutex);
+        for (const auto & [table_name, storage] : tables)
+            if (!detached_or_dropped.contains(table_name))
+                cached_tables.try_emplace(table_name, storage);
+    }
+
+    return std::make_unique<DatabaseTablesSnapshotIterator>(tables, local_database_name);
 }
 
 
@@ -216,10 +243,11 @@ bool DatabasePostgreSQL::checkPostgresTable(const String & table_name) const
 
 bool DatabasePostgreSQL::isTableExist(const String & table_name, ContextPtr /* context */) const
 {
-    std::lock_guard lock(mutex);
-
-    if (detached_or_dropped.contains(table_name))
-        return false;
+    {
+        std::lock_guard lock(mutex);
+        if (detached_or_dropped.contains(table_name))
+            return false;
+    }
 
     return checkPostgresTable(table_name);
 }
@@ -227,62 +255,79 @@ bool DatabasePostgreSQL::isTableExist(const String & table_name, ContextPtr /* c
 
 StoragePtr DatabasePostgreSQL::tryGetTable(const String & table_name, ContextPtr local_context) const
 {
-    std::lock_guard lock(mutex);
-
-    if (!detached_or_dropped.contains(table_name))
-        return fetchTable(table_name, local_context, false);
-
-    return StoragePtr{};
+    return getCheckedTable(table_name, local_context, /*skip_detached=*/ true);
 }
 
 
-StoragePtr DatabasePostgreSQL::fetchTable(const String & table_name, ContextPtr context_, bool table_checked) const
+StoragePtr DatabasePostgreSQL::fetchTable(const String & table_name, const String & db_name, ContextPtr context_) const
 {
-    if (!cache_tables || !cached_tables.contains(table_name))
+    auto connection_holder = pool->get();
+    auto columns_info = fetchPostgreSQLTableStructure(connection_holder->get(), table_name, configuration.schema).physical_columns;
+
+    if (!columns_info)
+        return StoragePtr{};
+
+    return std::make_shared<StoragePostgreSQL>(
+            StorageID(db_name, table_name), pool, TableNameOrQuery(TableNameOrQuery::Type::TABLE, table_name),
+            ColumnsDescription{columns_info->columns}, ConstraintsDescription{}, String{},
+            context_, configuration.schema, configuration.on_conflict);
+}
+
+
+StoragePtr DatabasePostgreSQL::getCheckedTable(const String & table_name, ContextPtr context_, bool skip_detached) const
+{
+    String local_database_name;
+    StoragePtr cached;
     {
-        if (!table_checked && !checkPostgresTable(table_name))
+        std::lock_guard lock(mutex);
+        if (skip_detached && detached_or_dropped.contains(table_name))
             return StoragePtr{};
+        local_database_name = database_name;
+        if (cache_tables)
+            if (auto it = cached_tables.find(table_name); it != cached_tables.end())
+                cached = it->second;
+    }
 
-        auto connection_holder = pool->get();
-        auto columns_info = fetchPostgreSQLTableStructure(connection_holder->get(), table_name, configuration.schema).physical_columns;
-
-        if (!columns_info)
-            return StoragePtr{};
-
-        auto storage = std::make_shared<StoragePostgreSQL>(
-                StorageID(database_name, table_name), pool, TableNameOrQuery(TableNameOrQuery::Type::TABLE, table_name),
-                ColumnsDescription{columns_info->columns}, ConstraintsDescription{}, String{},
-                context_, configuration.schema, configuration.on_conflict);
-
+    if (!checkPostgresTable(table_name))
+    {
+        /// Table does not exist anymore
         if (cache_tables)
         {
-            LOG_TEST(log, "Cached table `{}`", table_name);
-            cached_tables[table_name] = storage;
+            std::lock_guard lock(mutex);
+            cached_tables.erase(table_name);
         }
-
-        return storage;
+        return StoragePtr{};
     }
 
-    if (table_checked || checkPostgresTable(table_name))
+    if (cached)
+        return cached;
+
+    auto storage = fetchTable(table_name, local_database_name, context_);
+    if (storage && cache_tables)
     {
-        return cached_tables[table_name];
+        std::lock_guard lock(mutex);
+        /// The table may have been detached or dropped while the lock was released;
+        /// caching it now would make a later ATTACH return the old structure.
+        if (detached_or_dropped.contains(table_name))
+            return skip_detached ? StoragePtr{} : storage;
+        LOG_TEST(log, "Cached table `{}`", table_name);
+        /// Another thread may have cached it meanwhile; keep one instance.
+        storage = cached_tables.try_emplace(table_name, storage).first->second;
     }
-
-    /// Table does not exist anymore
-    cached_tables.erase(table_name);
-    return StoragePtr{};
+    return storage;
 }
 
 
 void DatabasePostgreSQL::attachTable(ContextPtr /* context_ */, const String & table_name, const StoragePtr & storage, const String &)
 {
     auto db_disk = getDisk();
-    std::lock_guard lock{mutex};
 
     if (!checkPostgresTable(table_name))
         throw Exception(ErrorCodes::UNKNOWN_TABLE,
                         "Cannot attach PostgreSQL table {} because it does not exist in PostgreSQL (database: {})",
-                        getTableNameForLogs(table_name), database_name);
+                        getTableNameForLogs(table_name), getDatabaseName());
+
+    std::lock_guard lock{mutex};
 
     if (!detached_or_dropped.contains(table_name))
         throw Exception(ErrorCodes::TABLE_ALREADY_EXISTS,
@@ -304,13 +349,20 @@ void DatabasePostgreSQL::attachTable(ContextPtr /* context_ */, const String & t
 
 StoragePtr DatabasePostgreSQL::detachTable(ContextPtr /* context_ */, const String & table_name)
 {
-    std::lock_guard lock{mutex};
-
-    if (detached_or_dropped.contains(table_name))
-        throw Exception(ErrorCodes::TABLE_IS_DROPPED, "Cannot detach table {}. It is already dropped/detached", getTableNameForLogs(table_name));
+    {
+        std::lock_guard lock{mutex};
+        if (detached_or_dropped.contains(table_name))
+            throw Exception(ErrorCodes::TABLE_IS_DROPPED, "Cannot detach table {}. It is already dropped/detached", getTableNameForLogs(table_name));
+    }
 
     if (!checkPostgresTable(table_name))
         throw Exception(ErrorCodes::UNKNOWN_TABLE, "Cannot detach table {}, because it does not exist", getTableNameForLogs(table_name));
+
+    std::lock_guard lock{mutex};
+
+    /// Checked again: the lock was released while talking to PostgreSQL.
+    if (detached_or_dropped.contains(table_name))
+        throw Exception(ErrorCodes::TABLE_IS_DROPPED, "Cannot detach table {}. It is already dropped/detached", getTableNameForLogs(table_name));
 
     if (cache_tables)
         cached_tables.erase(table_name);
@@ -339,10 +391,11 @@ void DatabasePostgreSQL::dropTable(ContextPtr, const String & table_name, bool /
         throw Exception(ErrorCodes::NOT_IMPLEMENTED, "DROP TABLE is not supported for non-persistent MySQL database");
 
     auto db_disk = getDisk();
-    std::lock_guard lock{mutex};
 
     if (!checkPostgresTable(table_name))
         throw Exception(ErrorCodes::UNKNOWN_TABLE, "Cannot drop table {} because it does not exist", getTableNameForLogs(table_name));
+
+    std::lock_guard lock{mutex};
 
     if (detached_or_dropped.contains(table_name))
         throw Exception(ErrorCodes::TABLE_IS_DROPPED, "Table {} is already dropped/detached", getTableNameForLogs(table_name));
@@ -395,7 +448,15 @@ void DatabasePostgreSQL::loadStoredObjects(ContextMutablePtr /* context */, Load
 
 void DatabasePostgreSQL::removeOutdatedTables()
 {
-    std::lock_guard lock{mutex};
+    {
+        std::lock_guard lock{mutex};
+        /// Nothing to reconcile: don't connect, which takes long if PostgreSQL is down.
+        if ((!cache_tables || cached_tables.empty()) && detached_or_dropped.empty())
+        {
+            cleaner_task->scheduleAfter(cleaner_reschedule_ms);
+            return;
+        }
+    }
 
     std::set<std::string> actual_tables;
     try
@@ -416,6 +477,8 @@ void DatabasePostgreSQL::removeOutdatedTables()
         cleaner_task->scheduleAfter(reschedule_error_multiplier * cleaner_reschedule_ms);
         return;
     }
+
+    std::lock_guard lock{mutex};
 
     if (cache_tables)
     {
@@ -472,11 +535,8 @@ ASTPtr DatabasePostgreSQL::getCreateDatabaseQueryImpl() const
 
 ASTPtr DatabasePostgreSQL::getCreateTableQueryImpl(const String & table_name, ContextPtr local_context, bool throw_on_error) const
 {
-    StoragePtr storage;
-    {
-        std::lock_guard lock{mutex};
-        storage = fetchTable(table_name, local_context, false);
-    }
+    /// Not `skip_detached`: ATTACH of a detached table reads its definition from here.
+    StoragePtr storage = getCheckedTable(table_name, local_context, /*skip_detached=*/ false);
     if (!storage)
     {
         if (throw_on_error)
