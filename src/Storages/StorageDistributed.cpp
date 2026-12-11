@@ -123,6 +123,8 @@
 #include <boost/algorithm/string/find_iterator.hpp>
 #include <boost/algorithm/string/finder.hpp>
 
+#include <config_register.h>
+
 
 namespace fs = std::filesystem;
 
@@ -2800,6 +2802,7 @@ the engines do not accept that form.
 The target may also be a table function, e.g. `Remote('127.0.0.1', numbers(10))`. Such a table is read-only: there is no remote table to insert into, so `INSERT` is rejected with a `NOT_IMPLEMENTED` error.
 )DOCS_MD";
 
+#if REGISTER_REMOTE_TABLE_ENGINE
     factory.registerStorage("Remote", [create](const StorageFactory::Arguments & args)
     {
         return create(args, /* secure = */ false);
@@ -2810,6 +2813,7 @@ The target may also be a table function, e.g. `Remote('127.0.0.1', numbers(10))`
 )DOCS_MD",
         .syntax = "ENGINE = Remote(addresses_expr[, db, table, user[, password], sharding_key]) [SETTINGS name = value, ...]",
         .related = {"Distributed"}});
+#endif
 
     factory.registerStorage("RemoteSecure", [create](const StorageFactory::Arguments & args)
     {

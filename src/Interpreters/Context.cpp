@@ -11,6 +11,7 @@
 #include <Common/quoteString.h>
 #include <Common/setThreadName.h>
 #include <Common/config_version.h>
+#include <config_register.h>
 #include <Common/ISlotControl.h>
 #include <Common/Scheduler/IResourceManager.h>
 #include <Common/AsyncLoader.h>
@@ -4240,6 +4241,11 @@ void Context::waitForDictionariesLoad() const
 
 void Context::loadOrReloadUserDefinedExecutableFunctions(const Poco::Util::AbstractConfiguration & config)
 {
+#if !REGISTER_EXECUTABLE_UDF
+    /// Aiven patch N06: executable UDFs are compiled out. No configuration repository is registered, neither for
+    /// `user_defined_executable_functions_config` nor for the directory where drivers write their definitions.
+    UNUSED(config);
+#else
     auto patterns_values = getMultipleValuesFromConfig(config, "", "user_defined_executable_functions_config");
     std::unordered_set<std::string> patterns(patterns_values.begin(), patterns_values.end());
 
@@ -4290,10 +4296,17 @@ void Context::loadOrReloadUserDefinedExecutableFunctions(const Poco::Util::Abstr
             shared->dynamic_user_defined_executable_functions_xmls = external_user_defined_executable_functions_loader.addConfigRepository(std::move(repository));
         }
     }
+#endif
 }
 
 void Context::loadUserDefinedExecutableFunctionDrivers(const Poco::Util::AbstractConfiguration & config) const
 {
+#if !REGISTER_EXECUTABLE_UDF
+    /// Aiven patch N06: executable UDFs are compiled out, so the driver registry stays empty whatever
+    /// `allow_experimental_executable_udf_drivers` says.
+    UNUSED(config);
+    UserDefinedExecutableFunctionDriverRegistry::instance().loadDriversFromConfigs({});
+#else
     /// The feature is experimental and disabled by default. When disabled, keep the registry empty so no
     /// drivers are usable, and clear any drivers a previous configuration may have loaded.
     /// Read the gate from the passed configuration rather than from the startup-time `shared->server_settings`:
@@ -4352,6 +4365,7 @@ void Context::loadUserDefinedExecutableFunctionDrivers(const Poco::Util::Abstrac
     }
 
     UserDefinedExecutableFunctionDriverRegistry::instance().loadDriversFromConfigs(driver_configs);
+#endif
 }
 
 const IUserDefinedSQLObjectsStorage & Context::getUserDefinedSQLObjectsStorage() const
@@ -4391,6 +4405,12 @@ WasmModuleManager * Context::initWasmModuleManager()
     if (shared->wasm_module_manager)
         return shared->wasm_module_manager.get();
 
+#if !REGISTER_WEBASSEMBLY_UDF
+    /// Aiven patch N01: the WebAssembly UDF subsystem is compiled out, whatever `allow_experimental_webassembly_udf`
+    /// says. Without a module manager `getWasmModuleManager` throws `SUPPORT_IS_DISABLED`,
+    /// `system.webassembly_modules` is not attached and `CREATE FUNCTION ... LANGUAGE WASM` is rejected.
+    return nullptr;
+#else
     if (!shared->server_settings[ServerSetting::allow_experimental_webassembly_udf])
         return nullptr;
 
@@ -4402,6 +4422,7 @@ WasmModuleManager * Context::initWasmModuleManager()
     shared->wasm_module_manager = std::make_unique<WasmModuleManager>(std::move(user_scripts_disk), /* user_scripts_path_ */ "wasm", engine_name);
 
     return shared->wasm_module_manager.get();
+#endif
 }
 
 bool Context::hasWasmModuleManager() const

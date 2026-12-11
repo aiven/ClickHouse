@@ -19,12 +19,15 @@
 
 #include <algorithm>
 
+#include <config_register.h>
+
 namespace DB
 {
 
 namespace ErrorCodes
 {
     extern const int BAD_ARGUMENTS;
+    extern const int SUPPORT_IS_DISABLED;
 }
 
 static std::string getOrCreateCustomDisk(
@@ -236,6 +239,12 @@ public:
 
 std::string DiskFromAST::createCustomDisk(const ASTPtr & disk_function_ast, ContextPtr context, bool attach, bool for_system_database)
 {
+#if !REGISTER_CUSTOM_DISK
+    /// Aiven patch N06: every `disk(...)` in a `SETTINGS` clause reaches this function, so rejecting here means no
+    /// inline disk can be defined, at any path or with any credentials.
+    UNUSED(disk_function_ast, context, attach, for_system_database);
+    throw Exception(ErrorCodes::SUPPORT_IS_DISABLED, "Inline custom disk definitions are not supported in this build");
+#else
     if (!isDiskFunction(disk_function_ast))
         throw Exception(ErrorCodes::BAD_ARGUMENTS, "Expected a disk function");
 
@@ -257,6 +266,7 @@ std::string DiskFromAST::createCustomDisk(const ASTPtr & disk_function_ast, Cont
     visitBottomUp<DiskConfigurationFlattener>(ast, data);
 
     return assert_cast<const ASTLiteral &>(*ast).value.safeGet<String>();
+#endif
 }
 
 void DiskFromAST::ensureDiskIsNotCustom(const std::string & disk_name, ContextPtr context)
