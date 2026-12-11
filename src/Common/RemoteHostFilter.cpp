@@ -4,6 +4,7 @@
 #include <Common/StringUtils.h>
 #include <Common/Exception.h>
 #include <Common/parseAddress.h>
+#include <Common/maskURIPassword.h>
 #include <Common/re2.h>
 #include <IO/WriteHelpers.h>
 
@@ -22,8 +23,11 @@ bool RemoteHostFilter::checkURL(const Poco::URI & uri, bool throw_on_error) cons
     if (!throw_on_error)
         return false;
 
+    /// Aiven patch N14: the message reaches the client and `system.query_log`, so the URL is masked.
+    std::string masked_uri = uri.toString();
+    maskURICredentials(masked_uri);
     throw Exception(ErrorCodes::UNACCEPTABLE_URL, "URL \"{}\" is not allowed in configuration file, "
-                                                  "see <remote_url_allow_hosts>", uri.toString());
+                                                  "see <remote_url_allow_hosts>", masked_uri);
 }
 
 void RemoteHostFilter::checkHostAndPort(const std::string & host, const std::string & port) const

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Common/maskSensitiveQueryParameters.h>
+
 #include <array>
 #include <string>
 #include <string_view>
@@ -213,17 +215,27 @@ inline bool maskPresignedURLParameters(std::string & url)
     return true;
 }
 
-/** Mask both credential carriers of a URL: the userinfo (`user:password@`) and the values of the
-  * presigned-URL query parameters. Returns whether anything was masked.
+/** Mask the credential carriers of a URL: the userinfo (`user:password@`), the values of the
+  * presigned-URL query parameters, and the values of query parameters whose name marks a secret
+  * (`token`, `key`, `password`, ... - see `maskSensitiveQueryParametersInURI`). Returns whether
+  * anything was masked.
   *
   * This is the masking to use for a whole HTTP/S3 URL. Scanning for a presigned parameter is only
   * sound on a value that is one whole URL (see `maskPresignedURLParameters`), so the argument must be
-  * one URL, not a URL embedded in a longer string.
+  * one URL, not a URL embedded in a longer string. The result is for display only: it is not a
+  * URL that can be requested.
   */
 inline bool maskURICredentials(std::string & url)
 {
     bool masked = maskURIUserinfo(url);
     masked |= maskPresignedURLParameters(url);
+    /// Aiven patch N14: a token in the query string is as much a credential as the userinfo.
+    std::string with_parameters_masked = maskSensitiveQueryParametersInURI(url);
+    if (with_parameters_masked != url)
+    {
+        url = std::move(with_parameters_masked);
+        masked = true;
+    }
     return masked;
 }
 
