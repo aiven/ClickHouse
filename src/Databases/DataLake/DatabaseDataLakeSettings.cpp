@@ -7,6 +7,8 @@
 #include <Storages/ObjectStorage/DataLakes/DataLakeStorageSettings.h>
 #include <Common/Exception.h>
 
+#include <config_register.h>
+
 namespace DB
 {
 
@@ -15,6 +17,7 @@ namespace ErrorCodes
     extern const int BAD_ARGUMENTS;
     extern const int UNKNOWN_SETTING;
     extern const int LOGICAL_ERROR;
+    extern const int SUPPORT_IS_DISABLED;
 }
 
 #define DATABASE_ICEBERG_RELATED_SETTINGS(DECLARE, ALIAS) \
@@ -75,10 +78,18 @@ DatabaseDataLakeSettings::~DatabaseDataLakeSettings() = default;
 
 DATABASE_ICEBERG_SETTINGS_SUPPORTED_TYPES(DatabaseDataLakeSettings, IMPLEMENT_SETTING_SUBSCRIPT_OPERATOR)
 
+/// Aiven patch N09: reject the data lake `disk` setting when a catalog database is created or altered. On `ATTACH` the
+/// database still loads, so the server starts, and each of its tables is rejected by `DataLakeStorageSettings`.
+static void checkDiskSettingAllowed(const DatabaseDataLakeSettingsImpl & settings)
+{
+    if (!REGISTER_DATA_LAKE_DISK_SETTING && settings.isChanged("disk"))
+        throw Exception(ErrorCodes::SUPPORT_IS_DISABLED, "The `disk` setting of data lake tables is not supported in this build");
+}
 
 void DatabaseDataLakeSettings::applyChanges(const SettingsChanges & changes)
 {
     impl->applyChanges(changes);
+    checkDiskSettingAllowed(*impl);
 }
 
 void DatabaseDataLakeSettings::loadFromQuery(const ASTStorage & storage_def, bool is_attach)
@@ -93,6 +104,8 @@ void DatabaseDataLakeSettings::loadFromQuery(const ASTStorage & storage_def, boo
                     throw Exception(ErrorCodes::BAD_ARGUMENTS, "The setting {} is used for storage. Please use the setting without `iceberg_` prefix", change.name);
             }
             impl->applyChanges(storage_def.settings->changes);
+            if (!is_attach)
+                checkDiskSettingAllowed(*impl);
         }
         catch (Exception & e)
         {

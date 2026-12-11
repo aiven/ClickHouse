@@ -325,4 +325,10 @@ option(REGISTER_EXECUTABLE_UDF "Register executable user defined functions (XML-
 option(REGISTER_BACKUP_RESTORE "Register the BACKUP and RESTORE queries and the Backup database engine" ON)
 option(REGISTER_CUSTOM_DISK "Register inline custom disk definitions (disk(...) in SETTINGS)" ON)
 
+# Aiven patch N09: the `disk` setting of data lake engines, table functions and catalog databases
+# reads and writes a server disk's raw object storage with the disk's credentials. Upstream limits it
+# with the `allowed_disks_for_table_engines` server setting; this gate removes it independently of
+# the server configuration.
+option(REGISTER_DATA_LAKE_DISK_SETTING "Allow the disk setting of data lake engines, table functions and catalog databases" ON)
+
 set(SOURCE_DIR ${PROJECT_SOURCE_DIR})

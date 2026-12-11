@@ -1,0 +1,18 @@
+disk 'default'
+engine Iceberg ok
+engine DeltaLake ok
+engine Paimon ok
+function iceberg ok
+function deltaLake ok
+function paimonLocal ok
+function icebergCluster ok
+database DataLakeCatalog ok
+allowed disk
+engine Iceberg ok
+engine DeltaLake ok
+engine Paimon ok
+function iceberg ok
+function deltaLake ok
+function paimonLocal ok
+function icebergCluster ok
+database DataLakeCatalog ok
