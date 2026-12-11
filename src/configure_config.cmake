@@ -331,4 +331,11 @@ option(REGISTER_CUSTOM_DISK "Register inline custom disk definitions (disk(...) 
 # the server configuration.
 option(REGISTER_DATA_LAKE_DISK_SETTING "Allow the disk setting of data lake engines, table functions and catalog databases" ON)
 
+# Aiven patch N10: whoever can write a file the server reads as config can add users or change any setting,
+# and the setting that would prevent it cannot live in the config it protects. When OFF, `clickhouse-server`
+# refuses to run as root and to read any config file unless the file and every directory on its path are on a
+# read-only mount or owned by root and not writable by group or others. Test harnesses can turn both checks
+# off with CLICKHOUSE_ALLOW_NON_ROOT_WRITABLE_CONFIG=1 in the server's environment.
+option(ALLOW_NON_ROOT_WRITABLE_CONFIG "Allow the server to read config files that users other than root can modify" ON)
+
 set(SOURCE_DIR ${PROJECT_SOURCE_DIR})

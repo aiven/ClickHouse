@@ -6,6 +6,7 @@
 #include <base/scope_guard.h>
 #include <gtest/gtest.h>
 #include <filesystem>
+#include <unistd.h>
 
 
 TEST(Common, ConfigProcessorManyElements)
@@ -63,4 +64,48 @@ TEST(Common, ConfigProcessorManyElements)
 
     /// More that 5 min is way too slow
     ASSERT_LE(enumerate_elapsed_ms, 300*1000);
+}
+
+/// Aiven patch N10: the check itself is compiled into every build, only `clickhouse-server` built with
+/// `ALLOW_NON_ROOT_WRITABLE_CONFIG=0` turns it on, so it is tested here directly.
+TEST(Common, ConfigProcessorRequireRootOwnedConfigFiles)
+{
+    namespace fs = std::filesystem;
+
+    auto path = fs::temp_directory_path() / ("test_config_processor_root_owned_" + std::to_string(getpid()));
+    fs::create_directories(path / "config.d");
+    SCOPE_EXIT({
+        DB::ConfigProcessor::setRequireRootOwnedConfigFiles(false);
+        fs::remove_all(path);
+    });
+    /// World-writable, so the files must be refused whatever user runs the test, root included.
+    fs::permissions(path / "config.d", fs::perms::all);
+
+    auto write_file = [](const fs::path & file, const std::string & content)
+    {
+        DB::WriteBufferFromFile out(file.string());
+        writeString(content, out);
+        out.finalize();
+    };
+    write_file(path / "config.xml", "<clickhouse><x>1</x></clickhouse>\n");
+    write_file(path / "config.d" / "planted.xml", "<clickhouse><y>2</y></clickhouse>\n");
+
+    auto load = [&]
+    {
+        DB::ConfigProcessor processor((path / "config.xml").string(), /* throw_on_bad_incl = */ false, /* log_to_console = */ false);
+        return processor.loadConfig().configuration;
+    };
+
+    ASSERT_EQ("2", load()->getString("y"));
+
+    DB::ConfigProcessor::setRequireRootOwnedConfigFiles(true);
+    try
+    {
+        load();
+        FAIL() << "a config file in a world-writable directory was loaded";
+    }
+    catch (const DB::Exception & e)
+    {
+        ASSERT_NE(std::string::npos, e.message().find("must be owned by root and not writable by group or others")) << e.message();
+    }
 }
