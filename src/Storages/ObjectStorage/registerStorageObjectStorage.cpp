@@ -18,6 +18,8 @@
 #include <Storages/ObjectStorage/Utils.h>
 #include <Storages/StorageFactory.h>
 #include <Poco/Logger.h>
+
+#include <config_register.h>
 #include <Disks/DiskType.h>
 
 namespace DB
@@ -128,7 +130,7 @@ createStorageObjectStorage(const StorageFactory::Arguments & args, StorageObject
 #endif
 }
 
-#if USE_AZURE_BLOB_STORAGE
+#if USE_AZURE_BLOB_STORAGE && REGISTER_AZURE_BLOB_TABLE_ENGINE
 static void registerStorageAzure(StorageFactory & factory)
 {
     factory.registerStorage(AzureDefinition::storage_engine_name, [](const StorageFactory::Arguments & args)
@@ -1069,7 +1071,7 @@ void registerStorageObjectStorage(StorageFactory & factory)
     registerStorageOSS(factory);
     registerStorageGCS(factory);
 #endif
-#if USE_AZURE_BLOB_STORAGE
+#if USE_AZURE_BLOB_STORAGE && REGISTER_AZURE_BLOB_TABLE_ENGINE
     registerStorageAzure(factory);
 #endif
 #if USE_HDFS

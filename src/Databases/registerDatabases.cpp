@@ -1,4 +1,5 @@
 #include "config.h"
+#include <config_register.h>
 
 #include <Databases/DatabaseFactory.h>
 #include <Databases/registerDatabases.h>
@@ -44,7 +45,9 @@ void registerDatabaseHDFS(DatabaseFactory & factory);
 void registerDatabaseDataLake(DatabaseFactory & factory);
 #endif
 
+#if REGISTER_BACKUP_RESTORE
 void registerDatabaseBackup(DatabaseFactory & factory);
+#endif
 
 void registerDatabaseRemote(DatabaseFactory & factory);
 
@@ -88,6 +91,9 @@ void registerDatabases()
     registerDatabaseDataLake(factory);
 #endif
 
+#if REGISTER_BACKUP_RESTORE
+    /// Aiven patch N06: the `Backup` database engine reads existing backups, so it goes with `BACKUP` and `RESTORE`.
     registerDatabaseBackup(factory);
+#endif
 }
 }

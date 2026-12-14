@@ -32,6 +32,8 @@
 
 #include <unordered_set>
 
+#include <config_register.h>
+
 namespace DB
 {
 namespace Setting
@@ -1194,6 +1196,7 @@ SELECT * FROM remote_system.one;
 ```
 )DOCS_MD";
 
+#if REGISTER_REMOTE_DATABASE_ENGINE
     factory.registerDatabase(
         "Remote",
         create_fn,
@@ -1202,6 +1205,7 @@ SELECT * FROM remote_system.one;
             .description = common_description,
             .syntax = "ENGINE = Remote('addresses_expr', 'database'[, 'user'[, 'password']])",
             .related = {"MySQL", "PostgreSQL"}});
+#endif
 
     factory.registerDatabase(
         "RemoteSecure",

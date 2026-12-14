@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from helpers.cluster import ClickHouseCluster, is_arm
@@ -58,6 +60,18 @@ def test_config_with_hosts(start_cluster):
     )
     node1.query("DROP TABLE table_test_1_1")
     node1.query("DROP TABLE table_test_1_2")
+
+
+def test_rejected_url_credentials_hidden(start_cluster):
+    # The message reaches the client and `system.query_log`.
+    error = node1.query_and_get_error(
+        "SELECT * FROM url('https://url_user:url_password_7d1e@host:123/data.csv"
+        "?access_token=url_token_7d1e&x=1', CSV, 'c String')"
+    )
+    rejected_url = re.search(r'URL "([^"]*)" is not allowed', error).group(1)
+    assert "url_password_7d1e" not in rejected_url
+    assert "url_token_7d1e" not in rejected_url
+    assert "access_token=[HIDDEN]&x=1" in rejected_url
 
 
 @pytest.mark.parametrize(

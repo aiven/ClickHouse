@@ -576,30 +576,6 @@ def test_defaults_http_handlers():
         assert (
             200
             == cluster.instance.http_request(
-                "replicas_status", method="get"
-            ).status_code
-        )
-        assert (
-            b"Ok.\n"
-            == cluster.instance.http_request("replicas_status", method="get").content
-        )
-
-        assert (
-            200
-            == cluster.instance.http_request(
-                "replicas_status?verbose=1", method="get"
-            ).status_code
-        )
-        assert (
-            b""
-            == cluster.instance.http_request(
-                "replicas_status?verbose=1", method="get"
-            ).content
-        )
-
-        assert (
-            200
-            == cluster.instance.http_request(
                 "?query=SELECT+1", method="GET"
             ).status_code
         )

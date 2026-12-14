@@ -151,6 +151,7 @@ public:
 
     void writeText(WriteBuffer & out, bool with_pure_metadata_commands) const;
     void readText(ReadBuffer & in, bool with_pure_metadata_commands);
+    /// For logs and exception messages: secrets are hidden. Use `writeText` for persistence.
     std::string toString(bool with_pure_metadata_commands) const;
     bool hasNonEmptyMutationCommands() const;
 
@@ -165,6 +166,11 @@ public:
 };
 
 using MutationCommandsConstPtr = std::shared_ptr<MutationCommands>;
+
+/// Reparse one serialized command (`MutationCommand::ast_text`) and format it with secrets hidden.
+/// Default parser limits are enough because `MutationCommands::writeText` only persists commands
+/// that parse back with them. The result is still parseable, so `KILL MUTATION` can match it.
+String formatMutationCommandForDisplay(const String & ast_text);
 
 /// A pair of Actions DAG that is required to execute one step
 /// of mutation and the name of filter column if it's a filtering step.
