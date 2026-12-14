@@ -4,6 +4,7 @@
 
 #if USE_AWS_S3
 
+#include <base/types.h>
 #include <Common/Logger.h>
 
 #include <Poco/URI.h>
