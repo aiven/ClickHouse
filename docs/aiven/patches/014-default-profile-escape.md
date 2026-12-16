@@ -76,8 +76,8 @@ constraints forbid.
 - **Why:** the managed configuration sets the setting by this name in its profiles. A
   rename would have to ship in the managed configuration before this binary, and an unknown
   setting in a `users.xml` profile is an error.
-- **Exception to the doctrine:** fork-local settings are otherwise named `aiven_*`
-  (`porting-doctrine.md`). This one is part of the managed configuration's contract.
+- This is also the general rule
+  ([setting naming](../runbooks/porting-doctrine.md#setting-naming)).
 
 ### One check for every entity type {#decision-single-check}
 
