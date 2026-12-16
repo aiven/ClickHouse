@@ -95,8 +95,8 @@ config rename / already covered).
 Assert Aiven-specific message substrings, not only shared error codes.
 
 Default-behavior changes with broad blast radius → escalate `policy_call`;
-gate behind a default-off setting (`aiven_` prefix for every fork-local setting —
-see `runbooks/porting-doctrine.md`; never keep a dual-name alias).
+gate behind a default-off setting (a port keeps the setting's name from the prior
+line — see `runbooks/porting-doctrine.md`; never keep a dual-name alias).
 
 ## Exit contract {#exit-contract}
 
