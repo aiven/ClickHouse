@@ -24,7 +24,7 @@ namespace DB
 
 namespace Setting
 {
-    extern const SettingsBool aiven_queue_size_monitor;
+    extern const SettingsBool queue_size_monitor;
 }
 
 namespace ServerSetting
@@ -39,7 +39,7 @@ ReplicatedMergeTreeQueueSizeThread::ReplicatedMergeTreeQueueSizeThread(StorageRe
     , log_name(storage.getStorageID().getFullTableName() + " (ReplicatedMergeTreeQueueSizeThread)")
     , log(getLogger(log_name))
     , enabled(storage.getContext()->getServerSettings()[ServerSetting::aiven_enable_replication_queue_size_limit])
-    , monitor_enabled(enabled && storage.getContext()->getSettingsRef()[Setting::aiven_queue_size_monitor])
+    , monitor_enabled(enabled && storage.getContext()->getSettingsRef()[Setting::queue_size_monitor])
 {
     if (monitor_enabled)
         task = storage.getContext()->getSchedulePool()->createTask(storage.getStorageID(), log_name, [this] { run(); });

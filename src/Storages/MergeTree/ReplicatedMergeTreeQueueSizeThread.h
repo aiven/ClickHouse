@@ -13,7 +13,7 @@ class StorageReplicatedMergeTree;
 
 /// Aiven: polls the size of every replica's replication queue in Keeper and publishes the largest one.
 /// The value of each table is also added to the server-wide `ReplicatedQueuesTotalSize` metric, which is
-/// the total that `aiven_queues_total_size_to_*_insert` compare against.
+/// the total that `queues_total_size_to_*_insert` compare against.
 ///
 /// Runs only while the replica is active: the restarting thread starts it together with the other replication
 /// tasks and `partialShutdown` stops it. The table's share of the total is removed only on full shutdown,
@@ -26,7 +26,7 @@ public:
     /// Stops the task and removes this table's share from the total, also if the storage shutdown threw.
     ~ReplicatedMergeTreeQueueSizeThread();
 
-    /// No-op unless both `aiven_enable_replication_queue_size_limit` and `aiven_queue_size_monitor` are enabled.
+    /// No-op unless both `aiven_enable_replication_queue_size_limit` and `queue_size_monitor` are enabled.
     void start();
 
     void stop();
