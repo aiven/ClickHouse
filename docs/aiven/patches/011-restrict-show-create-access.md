@@ -131,7 +131,7 @@ definitions are the exception; see
     `SELECT` and `INSERT`, so those table definitions stay hidden.
   - Nobody on the customer side holds `CREATE DATABASE`. `avnadmin` creates
     databases through the server's indirect-creation path
-    (`aiven_user_with_indirect_database_creation`), which builds the
+    (`user_with_indirect_database_creation`), which builds the
     `Replicated` database on its behalf and grants the curated set in place of
     `CREATE DATABASE`. So no customer user reads a database's engine clause,
     which carries the Keeper path, not even for a database they created.

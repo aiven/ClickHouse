@@ -62,7 +62,7 @@ def delayed_inserts(node):
 
 
 def test_stalled_replica_delays_then_rejects_inserts(start_cluster):
-    settings = f"aiven_queue_size_to_throw_insert = {THROW_AT}, aiven_queue_size_to_delay_insert = 1"
+    settings = f"queue_size_to_throw_insert = {THROW_AT}, queue_size_to_delay_insert = 1"
     for node in (node_on, node_off):
         create_table(node, "stalled", settings)
 
@@ -86,7 +86,7 @@ def test_stalled_replica_delays_then_rejects_inserts(start_cluster):
 
     # A query-level threshold overrides the table's: the insert is only delayed.
     delayed_before = delayed_inserts(node_on)
-    node_on.query("INSERT INTO stalled SETTINGS aiven_queue_size_to_throw_insert = 1000000 VALUES (101)")
+    node_on.query("INSERT INTO stalled SETTINGS queue_size_to_throw_insert = 1000000 VALUES (101)")
     assert delayed_inserts(node_on) > delayed_before
 
     # The same insert on the node without the server setting behaves as upstream.
@@ -100,7 +100,7 @@ def test_stalled_replica_delays_then_rejects_inserts(start_cluster):
 def test_threshold_zero(start_cluster):
     """With the server setting on, 0 is a threshold like any other; with it off, nothing is checked."""
     for node in (node_on, node_off):
-        create_table(node, f"zero_{node.name}", "aiven_queue_size_to_throw_insert = 0")
+        create_table(node, f"zero_{node.name}", "queue_size_to_throw_insert = 0")
 
     error = node_on.query_and_get_error("INSERT INTO zero_node_on VALUES (1)")
     assert "LIMIT_EXCEEDED" in error
@@ -109,11 +109,3 @@ def test_threshold_zero(start_cluster):
     node_off.query("INSERT INTO zero_node_off VALUES (1)")
     assert node_off.query("SELECT count() FROM zero_node_off") == "1\n"
 
-
-def test_pre_rename_setting_name(start_cluster):
-    """Tables created before the `aiven_` rename store the old name; its value must still apply."""
-    create_table(node_on, "old_name", "queue_size_to_throw_insert = 0")
-
-    error = node_on.query_and_get_error("INSERT INTO old_name VALUES (1)")
-    assert "LIMIT_EXCEEDED" in error
-    assert "Too large replication queue" in error

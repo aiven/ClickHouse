@@ -6,7 +6,7 @@ from helpers.cluster import ClickHouseCluster
 
 cluster = ClickHouseCluster(__file__)
 
-# The server setting `aiven_dictionary_user` is set to `some_user` via main_configs.
+# The server setting `dictionary_user` is set to `some_user` via main_configs.
 # A LOCAL ClickHouse dictionary source must run as that user; a source whose
 # configured `user` differs is rejected at registration (Aiven patch 061 leg C).
 node1 = cluster.add_instance(
@@ -32,7 +32,7 @@ def started_cluster():
             "INSERT INTO default.dict_src SELECT number, number FROM numbers(10)"
         )
 
-        # `aiven_dictionary_user` (some_user) must exist and be able to read the
+        # `dictionary_user` (some_user) must exist and be able to read the
         # source table for the matching-user positive control to load.
         node1.query("DROP USER IF EXISTS some_user")
         node1.query("CREATE USER some_user IDENTIFIED WITH no_password")
@@ -47,13 +47,13 @@ def test_local_dict_user_mismatch_is_rejected(started_cluster):
     """Primary causal pair (evidence-of-causation).
 
     A LOCAL ClickHouse dictionary source (host = this node) whose configured
-    ``user`` (``default``) differs from the server setting ``aiven_dictionary_user``
+    ``user`` (``default``) differs from the server setting ``dictionary_user``
     (``some_user``) must be rejected at dictionary registration. The throw
     fires inside ``registerDictionarySourceClickHouse`` before any query, so it
     is surfaced by ``SYSTEM RELOAD DICTIONARY``.
 
     POST-patch: ``BAD_ARGUMENTS`` with the Aiven-specific message
-    "does not match the user specified by the setting aiven_dictionary_user".
+    "does not match the user specified by the setting dictionary_user".
     PRE-patch: the setting does not exist and the local path uses
     ``Session::authenticate`` as ``default`` — the dictionary loads, so this
     assertion fails (no error is raised). The error code alone is insufficient
@@ -72,10 +72,10 @@ def test_local_dict_user_mismatch_is_rejected(started_cluster):
     )
 
     err = node1.query_and_get_error("SYSTEM RELOAD DICTIONARY default.dict_user_mismatch")
-    logging.debug("aiven_dictionary_user mismatch error: %s", err)
+    logging.debug("dictionary_user mismatch error: %s", err)
 
     assert "BAD_ARGUMENTS" in err
-    assert "does not match the user specified by the setting aiven_dictionary_user" in err
+    assert "does not match the user specified by the setting dictionary_user" in err
 
     node1.query("DROP DICTIONARY IF EXISTS default.dict_user_mismatch")
 
@@ -84,7 +84,7 @@ def test_local_dict_matching_user_loads(started_cluster):
     """Positive control.
 
     A LOCAL ClickHouse dictionary source whose configured ``user`` equals the
-    ``aiven_dictionary_user`` setting (``some_user``) must load and serve values.
+    ``dictionary_user`` setting (``some_user``) must load and serve values.
     This confirms the patch's gate accepts the matching user (it does not
     reject every local source). It passes both pre- and post-patch, so it is a
     sanity assertion rather than part of the causation pair.

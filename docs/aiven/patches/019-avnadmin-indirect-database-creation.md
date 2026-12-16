@@ -24,23 +24,11 @@ than cherry-picked, so they carry no trailer pointing back to `0777d9ce369`.
 Provenance for this patch has to be established with `git log -S` against the
 oldest Aiven line that contains the symbol, not by following trailers.
 
-**All three server settings are renamed on this line**, per the rule that
-fork-local settings are named `aiven_*`, of which this patch is the first
-adopter. Search prior lines by the old names:
-
-| 24.3 … 26.3 | 26.8 onwards |
-|---|---|
-| `user_with_indirect_database_creation` | `aiven_user_with_indirect_database_creation` |
-| `reserved_replicated_database_prefixes` | `aiven_reserved_replicated_database_prefixes` |
-| `cluster_database` | `aiven_cluster_database` |
-
-There is no in-place rename to perform: none of the three exists on 26.8 yet, so
-they are simply introduced prefixed. No alias accepts the old spelling — see the
-policy for why that is deliberate. Two error messages name a setting inside
-their text and have to be renamed along with it: the
-`SETTING_CONSTRAINT_VIOLATION` raised when the reference database is not
-configured, and the `LOGICAL_ERROR` that says `default` where it means whatever
-`aiven_cluster_database` is set to.
+**The three server settings keep their 26.3 names**: `user_with_indirect_database_creation`,
+`reserved_replicated_database_prefixes` and `cluster_database`. The 26.8 port first
+introduced them with an `aiven_` prefix; `patch-fix(019)` restored the 26.3 names, per
+[the setting-naming rule](../runbooks/porting-doctrine.md#setting-naming). No alias accepts
+the `aiven_` spelling.
 
 On 26.8 this patch carries identity `019` and absorbs `020` and `072`, because
 related patches are consolidated at port time. That identity bundles five
@@ -105,8 +93,8 @@ therefore an escalation, which is precisely how this patch performs one.
 ## Component tour {#component-tour}
 
 **`src/Core/ServerSettings.cpp`** declares the three settings that gate
-everything: `aiven_user_with_indirect_database_creation`,
-`aiven_reserved_replicated_database_prefixes` and `aiven_cluster_database`. All three
+everything: `user_with_indirect_database_creation`,
+`reserved_replicated_database_prefixes` and `cluster_database`. All three
 default to `""`, so an unconfigured server is meant to behave as upstream.
 
 **`src/Interpreters/InterpreterCreateQuery.{h,cpp}`** is where the feature
@@ -194,15 +182,15 @@ One configured user gets an intercepted `CREATE DATABASE` that the server
 executes on their behalf, in a form the service can guarantee.
 
 1. **Three config-only settings, all defaulting to `""`.** With
-   `aiven_user_with_indirect_database_creation` empty, no interception happens at all.
+   `user_with_indirect_database_creation` empty, no interception happens at all.
 2. **Interception is by exact user name.** In `execute`, when the statement is a
    `CREATE DATABASE`, the query is not internal, and the caller's name equals
-   `aiven_user_with_indirect_database_creation`, the patch first rejects everything it
+   `user_with_indirect_database_creation`, the patch first rejects everything it
    cannot guarantee — a non-`Replicated` engine, any engine arguments, any engine
    `SETTINGS`, and an explicit `ON CLUSTER` — and then hands off to
    `createReplicatedDatabaseByClient`.
 3. **The server writes the statement, not the user.** That function composes
-   `CREATE DATABASE <name> ON CLUSTER <aiven_cluster_database> ENGINE = Replicated(…)`
+   `CREATE DATABASE <name> ON CLUSTER <cluster_database> ENGINE = Replicated(…)`
    with the ZooKeeper path derived from the database name and the shard argument
    reused from the reference database's retained macro text, runs it as an
    internal query on a cloned context with the user cleared, and then grants the
@@ -212,10 +200,10 @@ executes on their behalf, in a form the service can guarantee.
    PRIVILEGES`, expanding to table and dictionary DML/DDL, `SELECT`, `SHOW`,
    `INSERT`, `OPTIMIZE`, `TRUNCATE`, `dictGet`, `SYSTEM SYNC REPLICA` and
    `CHECK`, `WITH GRANT OPTION`. It includes `DROP DATABASE` — except when the
-   target is `aiven_cluster_database` itself, which must not be droppable — and
+   target is `cluster_database` itself, which must not be droppable — and
    deliberately never includes `CREATE DATABASE`, access management or
    `SYSTEM SHUTDOWN`.
-5. **Reserved prefixes** from `aiven_reserved_replicated_database_prefixes` are refused
+5. **Reserved prefixes** from `reserved_replicated_database_prefixes` are refused
    for everyone, not just the configured user, so service-owned name spaces
    cannot be shadowed.
 6. **`DROP DATABASE` is forced cluster-wide** for principals that are not exempt,
@@ -288,7 +276,7 @@ user wrote `ON CLUSTER` themselves. Only the first carries the justification, so
 the flag is set only there, by threading a boolean out of the rewrite block
 rather than setting it at the dispatch, and only when the rewrite added the
 clause. A clause the user wrote keeps every upstream check, whether or not the
-feature is configured, also when it names `aiven_cluster_database`.
+feature is configured, also when it names `cluster_database`.
 
 What the flag never skips is `params.access_to_check`, the statement's own
 privilege.
@@ -342,7 +330,7 @@ auditable, because the statement text is right there in the source.
 ## Drift on this uplift {#drift-on-this-uplift}
 
 Conclusion: `still-needed-but-rewrite`. No upstream equivalent exists — neither
-`aiven_cluster_database` nor any comparable notion of a server-composed database
+`cluster_database` nor any comparable notion of a server-composed database
 creation appears in 26.8 — and the host code is structurally intact, so the
 rewrite is driven by the two corrections above rather than by drift.
 
@@ -390,7 +378,7 @@ the port must not break any of them.
   The suffix is therefore accepted and redundant — and the curated set is
   granted with grant option whether or not the statement says so.
 - **The reference database is `default` in production.** The managed
-  configuration sets `aiven_cluster_database` to `default`, and a downstream test
+  configuration sets `cluster_database` to `default`, and a downstream test
   asserts that the customer admin cannot drop it. That is exactly the branch
   which omits `DROP DATABASE` from the curated set when the target *is* the
   reference database, so that branch is load-bearing in production and not an
@@ -410,15 +398,9 @@ the port must not break any of them.
   the ZooKeeper path through `escapeForFileName`, and two separate `backQuote`
   interpolations in the generated `CREATE` and `GRANT`.
 
-The settings expectations downstream are keyed by ClickHouse version, and the
-configuration model can disable a setting per version, so the `aiven_` rename is
-expressible: declare both spellings and disable each for the versions where it
-does not belong. The mechanism strips settings rather than renaming them, which
-is why the transition is two declared fields rather than one renamed field.
-
 ## Customer impact {#customer-impact}
 
-**Who.** The single user named by `aiven_user_with_indirect_database_creation` gains
+**Who.** The single user named by `user_with_indirect_database_creation` gains
 the new behaviour. The reserved-prefix and forced-`DROP` rules apply to every
 principal without the exempting privilege. On an unconfigured server nothing
 changes.
@@ -435,7 +417,7 @@ A predefined name is refused with `ACCESS_DENIED`, an existing name with
 any host is returned as that host's error. The statement returns once every
 host has created the database.
 On the `DROP` side, `DETACH DATABASE` is refused with `ACCESS_DENIED` "Database
-detach is not allowed.", and naming a cluster other than `aiven_cluster_database` is
+detach is not allowed.", and naming a cluster other than `cluster_database` is
 refused with `ACCESS_DENIED` "Cannot execute query on specified cluster."; an
 ordinary `DROP DATABASE` silently becomes cluster-wide.
 
@@ -451,11 +433,8 @@ upstream requires. `GRANT DEFAULT REPLICATED DATABASE PRIVILEGES` refuses
 them. The statement is formatted as itself, so `formatQuery`, the query log and
 `PARALLEL WITH` show and run the shortcut.
 
-**Configuration keys change name.** The three settings gain an `aiven_` prefix
-on this line, so a server configuration written for 26.3 does not merely fail to
-enable the feature — `ServerSettings::checkUnknownSettings` rejects the old
-top-level keys at startup and on every config reload, so a stale configuration
-fails loudly instead of silently reverting `DROP DATABASE` to local-only.
+**Configuration keys are unchanged** from 26.3, so the same server configuration
+enables the feature on both lines.
 
 **How to restore.** Clear the three server settings and the feature is inert
 without a rebuild; databases already created remain ordinary `Replicated`

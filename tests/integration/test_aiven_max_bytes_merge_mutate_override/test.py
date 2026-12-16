@@ -1,6 +1,6 @@
 """
-Aiven patch 047: the server settings `aiven_max_bytes_to_merge_override` and
-`aiven_max_bytes_to_mutate_override` cap the source size of the merges and mutations a server
+Aiven patch 047: the server settings `max_bytes_to_merge_override` and
+`max_bytes_to_mutate_override` cap the source size of the merges and mutations a server
 assigns and executes, without touching table definitions.
 
 `capped` starts with a 5 MiB merge cap and a 2 MiB mutation cap; `free` has none. Parts are
@@ -62,9 +62,9 @@ def server_setting(node, name):
 
 
 def test_server_settings(start_cluster):
-    assert server_setting(node_capped, "aiven_max_bytes_to_merge_override") == "5242880\tYes\n"
-    assert server_setting(node_capped, "aiven_max_bytes_to_mutate_override") == "2097152\tYes\n"
-    assert server_setting(node_free, "aiven_max_bytes_to_merge_override") == "0\tYes\n"
+    assert server_setting(node_capped, "max_bytes_to_merge_override") == "5242880\tYes\n"
+    assert server_setting(node_capped, "max_bytes_to_mutate_override") == "2097152\tYes\n"
+    assert server_setting(node_free, "max_bytes_to_merge_override") == "0\tYes\n"
 
 
 def test_merge_cap(start_cluster):
@@ -118,7 +118,7 @@ def test_replicated_merge_and_runtime_change(start_cluster):
     node_capped.query("SYSTEM SYNC REPLICA t_repl LIGHTWEIGHT", settings={"receive_timeout": 30})
     assert active_parts(node_capped, "t_repl") > 1
 
-    node_capped.replace_in_config(CAPS_CONFIG, "<aiven_max_bytes_to_merge_override>5242880<", "<aiven_max_bytes_to_merge_override>0<")
+    node_capped.replace_in_config(CAPS_CONFIG, "<max_bytes_to_merge_override>5242880<", "<max_bytes_to_merge_override>0<")
     node_capped.query("SYSTEM RELOAD CONFIG")
-    assert server_setting(node_capped, "aiven_max_bytes_to_merge_override") == "0\tYes\n"
+    assert server_setting(node_capped, "max_bytes_to_merge_override") == "0\tYes\n"
     wait_parts(node_capped, "t_repl", 1)

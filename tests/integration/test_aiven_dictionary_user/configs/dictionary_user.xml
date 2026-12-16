@@ -5,5 +5,5 @@
         whose configured `user` does not equal this value is rejected at
         registration with BAD_ARGUMENTS.
     -->
-    <aiven_dictionary_user>some_user</aiven_dictionary_user>
+    <dictionary_user>some_user</dictionary_user>
 </clickhouse>

@@ -8,8 +8,8 @@ aiven_identity: '047'
 aiven_absorbs: []
 aiven_changelog_category: 'Improvement'
 aiven_settings:
-  - 'aiven_max_bytes_to_merge_override'
-  - 'aiven_max_bytes_to_mutate_override'
+  - 'max_bytes_to_merge_override'
+  - 'max_bytes_to_mutate_override'
 ---
 
 # Patch 047 — Per-server max bytes to merge and mutate {#patch-047-max-bytes-merge-mutate-override}
@@ -17,8 +17,8 @@ aiven_settings:
 ## Summary {#summary}
 
 Two server settings cap, on one server, the total source size of a merge
-(`aiven_max_bytes_to_merge_override`) and the size of a part to mutate
-(`aiven_max_bytes_to_mutate_override`). The cap applies both to merges and mutations the server
+(`max_bytes_to_merge_override`) and the size of a part to mutate
+(`max_bytes_to_mutate_override`). The cap applies both to merges and mutations the server
 assigns and to those it executes from the replication queue; larger ones are postponed. Both
 default to `0` (no cap) and can be changed with a config reload. Aiven uses them during
 maintenance upgrades, so that new nodes keep doing the small merges that hold the part count
@@ -30,7 +30,7 @@ down while skipping the large ones that would delay fetching the data from the o
 |---|---|---|
 | 25.x | `4a05c78da70` | original, settings `max_bytes_to_merge_override` and `max_bytes_to_mutate_override` |
 | 26.3 | `patch-port(047)` `325c299be991`, `patch-fix(047)` `69170b8549c` | hand-applied after upstream renamed the size functions; the fix only removed duplicate declarations |
-| 26.8 | `patch-port(047)` | `still-needed`: renamed to the `aiven_` prefix, runtime state made lock-free, reported as changeable without restart |
+| 26.8 | `patch-port(047)` | `still-needed`: runtime state made lock-free, reported as changeable without restart. The port renamed the settings to `aiven_*`; `patch-fix(047)` restored the 26.3 names |
 
 ## Background (ClickHouse) {#background}
 
@@ -54,7 +54,7 @@ covers.
 - **`Context`** (upstream). Holds the two caps as atomics, read without a lock.
 - **Server startup and config reload** (upstream, `Context` and `Server.cpp`). Load the caps.
 - **`system.server_settings`** (upstream). Reports both as changeable without restart.
-- **Settings.** `aiven_max_bytes_to_merge_override`, `aiven_max_bytes_to_mutate_override` in
+- **Settings.** `max_bytes_to_merge_override`, `max_bytes_to_mutate_override` in
   `ServerSettings.cpp`.
 
 ## Problem {#problem}
@@ -75,16 +75,13 @@ duration of an upgrade.
   see Problem.
 - **Rung:** 5, a cap inside upstream's merge and mutation sizing.
 
-### Rename to the `aiven_` prefix without an alias {#decision-rename}
+### The 26.3 names are kept {#decision-names}
 
-- **Chosen:** `aiven_max_bytes_to_merge_override`, `aiven_max_bytes_to_mutate_override`
-  (user, 2026-11-06).
-- **Why:** every fork-local setting carries the prefix. Server settings cannot keep an old name
-  as an alias in the config file: the unknown-element check and the loader only know canonical
-  names.
-- **Consequence:** a config with the old names stops a 26.8 server from starting
-  (`UNKNOWN_ELEMENT_IN_CONFIG`), and a config reload that adds them is rejected. The managed
-  configuration must write the new names for 26.8 before 26.8 is rolled out.
+- **Chosen:** `max_bytes_to_merge_override`, `max_bytes_to_mutate_override`, as on 26.3.
+- **Rejected:** `aiven_` names, as first ported. Server settings cannot keep an old name as an
+  alias in the config file (the unknown-element check and the loader only know canonical
+  names), so the managed configuration would have needed different names per version, and a
+  setting offered upstream would have to be renamed back.
 
 ### Smaller differences from 26.3 {#decision-small}
 
@@ -133,13 +130,13 @@ WHERE postpone_reason LIKE '%greater than the current maximum%';
 --   because source parts size (12.03 MiB) is greater than the current maximum (5.00 MiB).
 
 SELECT name, value, changeable_without_restart
-FROM system.server_settings WHERE name LIKE 'aiven_max_bytes_to_%';
--- aiven_max_bytes_to_merge_override   5242880  Yes
--- aiven_max_bytes_to_mutate_override  2097152  Yes
+FROM system.server_settings WHERE name LIKE 'max_bytes_to_m%_override';
+-- max_bytes_to_merge_override   5242880  Yes
+-- max_bytes_to_mutate_override  2097152  Yes
 ```
 
 - **How to restore upstream behaviour:** set both to `0` (or remove them) and reload the config.
-- **New versus 26.3:** the settings are renamed; the old names are rejected.
+- **New versus 26.3:** see [smaller differences](#decision-small).
 - **Upstream tests edited:** none.
 
 ## Security review {#security-review}

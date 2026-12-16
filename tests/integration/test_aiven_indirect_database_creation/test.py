@@ -13,7 +13,7 @@ Two single-node-with-Keeper instances:
                   settings are set and a `cluster_secret` named collection exists.
   * `node_plain`— feature unconfigured (server settings default to ""): proves the
                   feature is inert by default, that the DROP-enforcement change is a
-                  no-op when `aiven_cluster_database` is empty, and that an explicitly
+                  no-op when `cluster_database` is empty, and that an explicitly
                   written `ON CLUSTER` still requires the `CLUSTER` privilege.
 
 Case map (see docs/aiven/patches/019-avnadmin-indirect-database-creation.md):
@@ -80,7 +80,7 @@ def start_cluster():
     try:
         cluster.start()
 
-        # The reference Replicated database named by `aiven_cluster_database`. Created by
+        # The reference Replicated database named by `cluster_database`. Created by
         # the admin (default) user via the normal path (default != avnadmin). Its
         # pre-expansion shard literal `{shard}` and its named collection are what
         # createReplicatedDatabaseByClient copies into the statement it composes.
@@ -595,7 +595,7 @@ def test_r_default_off_create(start_cluster):
     )
 
     # The indirect path is inert: even a user literally named avnadmin gets no special
-    # treatment because aiven_user_with_indirect_database_creation is empty here.
+    # treatment because user_with_indirect_database_creation is empty here.
     node_plain.query("CREATE USER avnadmin IDENTIFIED WITH no_password")
     err = node_plain.query_and_get_error(
         "CREATE DATABASE r_db2 ENGINE = Replicated('/x', 's', '{replica}')",
@@ -605,7 +605,7 @@ def test_r_default_off_create(start_cluster):
 
 
 def test_r2_default_off_drop(start_cluster):
-    # With aiven_cluster_database EMPTY, a restricted non-admin user can DROP DATABASE
+    # With cluster_database EMPTY, a restricted non-admin user can DROP DATABASE
     # without ON CLUSTER exactly as upstream — the enforcement block is a no-op.
     node_plain.query("CREATE DATABASE r2_db")
     node_plain.query("CREATE USER r2_user IDENTIFIED WITH no_password")

@@ -73,7 +73,7 @@ If drop → stage the dossier alone, propose `patch-drop(<<NNN>>)`, halt (no cod
       (`porting-doctrine.md`, consolidate at port time)
 - [ ] Resolve conflicts minimally; record non-trivial rewrites in halt report
 - [ ] Rename shipped `9NNN_*` tests from the prior line to `aiven_<NNN>_<slug>`
-- [ ] Rename any fork-local setting to `aiven_*`; record old → new in Lineage
+- [ ] Keep every fork-local setting's name from the prior line (`porting-doctrine.md#setting-naming`)
 - [ ] Parent-instructed cleanups only if listed in policy calls
 
 ### 3. Review {#review}

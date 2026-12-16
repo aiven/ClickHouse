@@ -16,18 +16,18 @@ namespace DB
 
 namespace Setting
 {
-    extern const SettingsUInt64 aiven_queue_size_to_delay_insert;
-    extern const SettingsUInt64 aiven_queue_size_to_throw_insert;
-    extern const SettingsUInt64 aiven_queues_total_size_to_delay_insert;
-    extern const SettingsUInt64 aiven_queues_total_size_to_throw_insert;
+    extern const SettingsUInt64 queue_size_to_delay_insert;
+    extern const SettingsUInt64 queue_size_to_throw_insert;
+    extern const SettingsUInt64 queues_total_size_to_delay_insert;
+    extern const SettingsUInt64 queues_total_size_to_throw_insert;
 }
 
 namespace MergeTreeSetting
 {
-    extern const MergeTreeSettingsUInt64 aiven_queue_size_to_delay_insert;
-    extern const MergeTreeSettingsUInt64 aiven_queue_size_to_throw_insert;
-    extern const MergeTreeSettingsUInt64 aiven_queues_total_size_to_delay_insert;
-    extern const MergeTreeSettingsUInt64 aiven_queues_total_size_to_throw_insert;
+    extern const MergeTreeSettingsUInt64 queue_size_to_delay_insert;
+    extern const MergeTreeSettingsUInt64 queue_size_to_throw_insert;
+    extern const MergeTreeSettingsUInt64 queues_total_size_to_delay_insert;
+    extern const MergeTreeSettingsUInt64 queues_total_size_to_throw_insert;
     extern const MergeTreeSettingsUInt64 min_delay_to_insert_ms;
     extern const MergeTreeSettingsUInt64 max_delay_to_insert;
 }
@@ -65,18 +65,18 @@ UInt64 checkReplicationQueueSizesForInsert(
     if (!sizes)
         return 0;
 
-    const UInt64 queue_size_to_delay_insert = query_settings[Setting::aiven_queue_size_to_delay_insert].changed
-        ? query_settings[Setting::aiven_queue_size_to_delay_insert]
-        : table_settings[MergeTreeSetting::aiven_queue_size_to_delay_insert];
-    const UInt64 queue_size_to_throw_insert = query_settings[Setting::aiven_queue_size_to_throw_insert].changed
-        ? query_settings[Setting::aiven_queue_size_to_throw_insert]
-        : table_settings[MergeTreeSetting::aiven_queue_size_to_throw_insert];
-    const UInt64 queues_total_size_to_delay_insert = query_settings[Setting::aiven_queues_total_size_to_delay_insert].changed
-        ? query_settings[Setting::aiven_queues_total_size_to_delay_insert]
-        : table_settings[MergeTreeSetting::aiven_queues_total_size_to_delay_insert];
-    const UInt64 queues_total_size_to_throw_insert = query_settings[Setting::aiven_queues_total_size_to_throw_insert].changed
-        ? query_settings[Setting::aiven_queues_total_size_to_throw_insert]
-        : table_settings[MergeTreeSetting::aiven_queues_total_size_to_throw_insert];
+    const UInt64 queue_size_to_delay_insert = query_settings[Setting::queue_size_to_delay_insert].changed
+        ? query_settings[Setting::queue_size_to_delay_insert]
+        : table_settings[MergeTreeSetting::queue_size_to_delay_insert];
+    const UInt64 queue_size_to_throw_insert = query_settings[Setting::queue_size_to_throw_insert].changed
+        ? query_settings[Setting::queue_size_to_throw_insert]
+        : table_settings[MergeTreeSetting::queue_size_to_throw_insert];
+    const UInt64 queues_total_size_to_delay_insert = query_settings[Setting::queues_total_size_to_delay_insert].changed
+        ? query_settings[Setting::queues_total_size_to_delay_insert]
+        : table_settings[MergeTreeSetting::queues_total_size_to_delay_insert];
+    const UInt64 queues_total_size_to_throw_insert = query_settings[Setting::queues_total_size_to_throw_insert].changed
+        ? query_settings[Setting::queues_total_size_to_throw_insert]
+        : table_settings[MergeTreeSetting::queues_total_size_to_throw_insert];
 
     if (allow_throw && sizes->max_replicas_queue_size >= queue_size_to_throw_insert)
     {

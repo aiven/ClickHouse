@@ -445,8 +445,8 @@ Setting the ratio to `0` disables both the startup cap and the runtime adjustmen
 The maximum memory consumption of the server is further restricted by setting `max_server_memory_usage`.
 :::
 )", 0) \
-    DECLARE(UInt64, aiven_max_bytes_to_merge_override, 0, R"(Aiven: the maximum total size in bytes of the source parts of a merge on this server, both for merges it assigns and merges it executes from the replication queue. Larger merges are postponed. Unlike the MergeTree settings `max_bytes_to_merge_at_max_space_in_pool` and `max_bytes_to_merge_at_min_space_in_pool`, it is not stored in table definitions or replicated. Zero means no cap. Can be changed without restart.)", 0) \
-    DECLARE(UInt64, aiven_max_bytes_to_mutate_override, 0, R"(Aiven: the maximum size in bytes of a part to mutate on this server, both for mutations it assigns and mutations it executes from the replication queue. Larger mutations are postponed. Zero means no cap. Can be changed without restart.)", 0) \
+    DECLARE(UInt64, max_bytes_to_merge_override, 0, R"(Aiven: the maximum total size in bytes of the source parts of a merge on this server, both for merges it assigns and merges it executes from the replication queue. Larger merges are postponed. Unlike the MergeTree settings `max_bytes_to_merge_at_max_space_in_pool` and `max_bytes_to_merge_at_min_space_in_pool`, it is not stored in table definitions or replicated. Zero means no cap. Can be changed without restart.)", 0) \
+    DECLARE(UInt64, max_bytes_to_mutate_override, 0, R"(Aiven: the maximum size in bytes of a part to mutate on this server, both for mutations it assigns and mutations it executes from the replication queue. Larger mutations are postponed. Zero means no cap. Can be changed without restart.)", 0) \
     DECLARE(UInt64, merges_mutations_memory_usage_soft_limit, 0, R"(
 Sets the limit on how much RAM is allowed to use for performing merge and mutation operations.
 If ClickHouse reaches the limit set, it won't schedule any new background merge or mutation operations but will continue to execute already scheduled tasks.
@@ -1367,10 +1367,10 @@ Disables `INSERT`, `ALTER`, and `DELETE` queries so read-only replicas do not cr
 
 Writes to external storage through engines such as `S3`, `DataLake`, `MySQL`, `PostgreSQL`, and `Kafka` remain allowed. Background streaming from `Kafka`, `RabbitMQ`, `NATS`, and `S3Queue` tables into attached materialized views is disabled because it produces `MergeTree` parts and merge work on this replica.
 )", 0) \
-    DECLARE(String, aiven_reserved_replicated_database_prefixes, "", R"(Comma separated list of prohibited replicated database prefixes.)", 0) \
-    DECLARE(String, aiven_user_with_indirect_database_creation, "", R"(Database creation for this user is simplified by setting necessary parameters automatically and prohibiting dangerous behaviour.)", 0) \
-    DECLARE(String, aiven_cluster_database, "", R"(Database used as the reference for cluster-wide database creation.)", 0) \
-    DECLARE(String, aiven_dictionary_user, "default", R"(Aiven: the user that runs the queries of a dictionary with a `clickhouse` source on this server. A local source may name no other user.)", 0) \
+    DECLARE(String, reserved_replicated_database_prefixes, "", R"(Comma separated list of prohibited replicated database prefixes.)", 0) \
+    DECLARE(String, user_with_indirect_database_creation, "", R"(Database creation for this user is simplified by setting necessary parameters automatically and prohibiting dangerous behaviour.)", 0) \
+    DECLARE(String, cluster_database, "", R"(Database used as the reference for cluster-wide database creation.)", 0) \
+    DECLARE(String, dictionary_user, "default", R"(Aiven: the user that runs the queries of a dictionary with a `clickhouse` source on this server. A local source may name no other user.)", 0) \
     DECLARE(UInt64, parts_kill_delay_period, 30, R"(
 Period to completely remove parts for SharedMergeTree. Only available in ClickHouse Cloud
 )", 0) \
@@ -1859,7 +1859,7 @@ The server will not exit if IPv6 or IPv4 networks are unavailable while trying t
     DECLARE(Bool, postgresql_require_secure_transport, false, R"(If set to true, secure communication is required with clients over [postgresql_port](/reference/settings/server-settings/settings/postgresql#postgresql_port). Connection with option `<sslmode=disable>` will be refused. Use it with [OpenSSL](/reference/settings/server-settings/settings/other#openssl) settings.)", 0) \
     DECLARE(Bool, enforce_https_for_url_storage, false, R"(If set to true, the `URL` table engine, the `url` and `urlCluster` table functions, and HTTP dictionary sources accept only `https://` endpoints; `http://` is rejected. Every URL these engines request is checked. This is a server-level setting that can only be set in the server configuration and cannot be overridden in a session.)", 0) \
     DECLARE(Bool, aiven_enable_replication_queue_size_limit, false, R"(
-Aiven: enables the replication queue size limit. Each `ReplicatedMergeTree` table then monitors the replication queues of its replicas in Keeper, and inserts are delayed or rejected once the `aiven_queue_size_to_*_insert` or `aiven_queues_total_size_to_*_insert` thresholds are reached, so that a slow replica cannot grow its queue in Keeper without bound. When disabled, inserts behave as upstream. Read when a table starts. This is a server-level setting and cannot be overridden in a session.)", 0) \
+Aiven: enables the replication queue size limit. Each `ReplicatedMergeTree` table then monitors the replication queues of its replicas in Keeper, and inserts are delayed or rejected once the `queue_size_to_*_insert` or `queues_total_size_to_*_insert` thresholds are reached, so that a slow replica cannot grow its queue in Keeper without bound. When disabled, inserts behave as upstream. Read when a table starts. This is a server-level setting and cannot be overridden in a session.)", 0) \
     DECLARE(Bool, aiven_enforce_default_replication_path, false, R"(
 Aiven: a `ReplicatedMergeTree` table must use the server's `default_replica_path` and `default_replica_name`. A new definition (`CREATE`, an `ATTACH` with a full definition, or `RESTORE`) that names a different ZooKeeper path or replica name is rejected with `BAD_ARGUMENTS`; omitting both arguments, or writing the defaults literally, is accepted. Tables that already exist keep loading. Disabled by default; behaves exactly like upstream when off. This is a server-level setting and cannot be overridden in a session.)", 0) \
     DECLARE(Bool, aiven_prohibit_tmp_table_creation, false, R"(
@@ -3557,8 +3557,8 @@ ChangeableSettingsMap collectChangeableServerSettings(ContextPtr context)
             {"max_part_num_to_warn", {std::to_string(context->getMaxPartNumToWarn()), ChangeableWithoutRestart::Yes}},
             {"max_pending_mutations_to_warn", {std::to_string(context->getMaxPendingMutationsToWarn()), ChangeableWithoutRestart::Yes}},
             {"max_pending_mutations_execution_time_to_warn", {std::to_string(context->getMaxPendingMutationsExecutionTimeToWarn()), ChangeableWithoutRestart::Yes}},
-            {"aiven_max_bytes_to_merge_override", {std::to_string(context->getMaxBytesToMergeOverride()), ChangeableWithoutRestart::Yes}},
-            {"aiven_max_bytes_to_mutate_override", {std::to_string(context->getMaxBytesToMutateOverride()), ChangeableWithoutRestart::Yes}},
+            {"max_bytes_to_merge_override", {std::to_string(context->getMaxBytesToMergeOverride()), ChangeableWithoutRestart::Yes}},
+            {"max_bytes_to_mutate_override", {std::to_string(context->getMaxBytesToMutateOverride()), ChangeableWithoutRestart::Yes}},
             {"max_named_collection_num_to_throw", {std::to_string(context->getMaxNamedCollectionNumToThrow()), ChangeableWithoutRestart::Yes}},
             {"max_table_num_to_throw", {std::to_string(context->getMaxTableNumToThrow()), ChangeableWithoutRestart::Yes}},
             {"max_replicated_table_num_to_throw", {std::to_string(context->getMaxReplicatedTableNumToThrow()), ChangeableWithoutRestart::Yes}},

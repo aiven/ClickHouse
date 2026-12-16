@@ -7,7 +7,7 @@ doc_type: 'reference'
 aiven_identity: '061'
 aiven_absorbs: []
 aiven_changelog_category: 'Improvement'
-aiven_settings: ['dictionary_user -> aiven_dictionary_user']
+aiven_settings: ['dictionary_user']
 ---
 
 # Patch 061 — clickhouse dictionary source changes {#patch-061-clickhouse-dictionary-source-changes}
@@ -19,7 +19,7 @@ Three changes to dictionaries with a `clickhouse` source:
 - a named collection may list several servers in `addresses_expr` (failover), as for `remote`;
 - a remote source must use TLS (`secure 1`);
 - a local source runs its queries as the user named by the server setting
-  `aiven_dictionary_user`, without a password, because Aiven services have no `default` user.
+  `dictionary_user`, without a password, because Aiven services have no `default` user.
 
 `remote` also accepts and ignores `secure` in a named collection, so one collection serves both.
 
@@ -29,7 +29,7 @@ Three changes to dictionaries with a `clickhouse` source:
 |---|---|---|
 | 25.8 | `285e6fde0fe` (Tilman Moeller, Joe Lynch) | original |
 | 26.3 | `patch-port(061)` `e6753901886` | as-is |
-| 26.8 | `patch-port(061)` | `still-needed`; setting renamed `dictionary_user` → `aiven_dictionary_user`; `remote` key moved to `parseRemoteFunctionArguments.cpp` |
+| 26.8 | `patch-port(061)` | `still-needed`; `remote` key moved to `parseRemoteFunctionArguments.cpp`. The port renamed `dictionary_user` to `dictionary_user`; `patch-fix(061)` restored the 26.3 name |
 
 ## Background (ClickHouse) {#background}
 
@@ -49,11 +49,10 @@ validated against a key list; `addresses_expr` is an accepted alias of `host` bu
 
 ### Carry as on 26.3 {#decision-carry}
 
-- **Chosen:** keep the 25.8/26.3 behaviour; only the setting is renamed under the fork's
-  `aiven_*` rule (`porting-doctrine.md`, setting naming). No alias: the startup check rejects the
-  old name, so the platform's server configuration must switch to the new name with this binary.
-- **Rejected:** keeping `dictionary_user`; the doctrine's reasons (enumerable fork surface,
-  collisions) apply.
+- **Chosen:** keep the 25.8/26.3 behaviour and the setting name `dictionary_user`
+  ([setting naming](../runbooks/porting-doctrine.md#setting-naming)).
+- **Rejected:** `dictionary_user`, as first ported. A server setting cannot keep an alias in
+  the config file, so the platform's configuration would have needed a different key per version.
 - **Rung:** edit to upstream code (rung 5). `addresses_expr` support could go upstream (rung 2);
   the TLS rule and the local user are Aiven policy.
 
@@ -63,7 +62,7 @@ validated against a key list; `addresses_expr` is an accepted alias of `host` bu
   per address. All addresses must be local or all remote.
 - After the configuration is built, a non-local source without `secure` throws `BAD_ARGUMENTS`
   "supports only secure connections".
-- For a local source the user defaults to `aiven_dictionary_user`, must equal it, and the query
+- For a local source the user defaults to `dictionary_user`, must equal it, and the query
   context is set to that user directly instead of authenticating.
 - Every remote address goes through `remote_url_allow_hosts`.
 - `parseRemoteFunctionArguments`: `secure` is an accepted optional key.
@@ -81,21 +80,18 @@ Conclusion: `still-needed`
   queries are `SELECT` (#119848) is kept and still applies to the local path.
 - `TableFunctionRemote` moved its named-collection parsing to
   `src/Storages/Distributed/parseRemoteFunctionArguments.cpp`; the `secure` key moved there.
-- Setting renamed to `aiven_dictionary_user` (new in this port).
 
 ## Customer impact {#customer-impact}
 
-- Local `clickhouse` dictionaries run as `aiven_dictionary_user`; naming another user fails with
-  "does not match the user specified by the setting aiven_dictionary_user".
+- Local `clickhouse` dictionaries run as `dictionary_user`; naming another user fails with
+  "does not match the user specified by the setting dictionary_user".
 - Remote `clickhouse` dictionaries need `secure 1`.
-- Operators: the server configuration must set `aiven_dictionary_user` instead of
-  `dictionary_user` from 26.8 on; with the old key the server refuses to start.
 - Upstream tests with local `clickhouse` sources that pass no user keep working (default
-  `aiven_dictionary_user` is `default`).
+  `dictionary_user` is `default`).
 
 ## Security review {#security-review}
 
-- A local source runs its `SELECT` as `aiven_dictionary_user` without a password, so any user who
+- A local source runs its `SELECT` as `dictionary_user` without a password, so any user who
   can create a dictionary can read what that user can read. Unchanged from 25.8 and 26.3; it
   relies on the platform giving that user only the access dictionaries need. Upstream's
   `SELECT`-only check limits the statements.
@@ -108,7 +104,7 @@ Conclusion: `still-needed`
   `tests/queries/0_stateless/aiven_061_clickhouse_dict_enforce_secure.sh`,
   `tests/integration/test_aiven_dictionary_user/`
 - **Proves:** a mixed local/remote `addresses_expr` is parsed and refused; a remote source without
-  `secure` is refused; with `aiven_dictionary_user` set, a local dictionary loads as that user and
+  `secure` is refused; with `dictionary_user` set, a local dictionary loads as that user and
   one naming another user is refused.
 - **Run:** `./tests/clickhouse-test aiven_061_`;
   `python -m ci.praktika run "integration" --test test_aiven_dictionary_user`
@@ -121,9 +117,9 @@ Conclusion: `still-needed`
 ## Rollback {#rollback}
 
 - **Revert:** local dictionaries need `default` again; remote ones may use plain TCP. The
-  `aiven_dictionary_user` key must be removed from the configuration first.
+  `dictionary_user` key must be removed from the configuration first.
 - **Persistent state:** none.
-- **Disable without rebuild:** none; `aiven_dictionary_user` = `default` gives upstream's user.
+- **Disable without rebuild:** none; `dictionary_user` = `default` gives upstream's user.
 
 ## Retirement {#retirement}
 

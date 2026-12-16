@@ -33,7 +33,7 @@ namespace ErrorCodes
 
 namespace ServerSetting
 {
-    extern const ServerSettingsString aiven_cluster_database;
+    extern const ServerSettingsString cluster_database;
 }
 
 namespace
@@ -484,7 +484,7 @@ BlockIO InterpreterGrantQuery::execute()
             throw Exception(ErrorCodes::ACCESS_DENIED, "DEFAULT REPLICATED DATABASE PRIVILEGES cannot be granted on database {}.", backQuoteIfNeed(db_name));
         /// We cannot check if database is replicated here because it might not be created yet.
 
-        String cluster_database = context->getServerSettings()[ServerSetting::aiven_cluster_database];
+        String cluster_database = context->getServerSettings()[ServerSetting::cluster_database];
         String default_grant_query = "GRANT ";
         /// The reference database backs the cluster itself and must survive its tenant's databases.
         if (db_name != cluster_database)

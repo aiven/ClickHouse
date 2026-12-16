@@ -223,42 +223,34 @@ which is the only place it is cheap.
   `022` upgraded a privilege check inside `019`'s code; on 26.8, porting `022`
   first let `019` write the check correctly from the start.
 
-### Fork-local settings are named `aiven_*` {#setting-naming}
+### A port keeps a setting's name {#setting-naming}
 
-*Taught by `019`, the first adopter.*
+*Taught by the 26.8 port, which renamed settings of `008`, `019`, `047` and `061`
+to `aiven_*`; that decision was reversed on 2026-12-16.*
 
-Every setting this fork introduces carries an `aiven_` prefix, renamed as its
-patch is ported. Measured on the 26.3 line, only 6 of 21 fork-local settings
-were prefixed. Three reasons, in order of weight:
+A port never renames a fork-local setting: it keeps the name it had on the
+prior line. A new setting gets the name upstream would give it; an `aiven_`
+prefix is not required. Reasons:
 
-1. **Half a convention is worse than none.** Once some settings say `aiven_`,
-   an unprefixed neighbour reads as upstream. Establishing that
-   `user_with_indirect_database_creation` was fork-local took a full-history
-   `git log -S`, because later ports were re-authored without cherry-pick
-   trailers.
-2. **Collision risk is real.** `cluster_database` is extremely generic for a
-   global server setting, and the `queue_size*` family sits beside upstream's
-   `parts_to_delay_insert` naming in the same conceptual area. A collision is a
-   merge conflict at best and a silent semantic change at worst.
-3. **It makes the fork's configuration surface enumerable.** One
-   `LIKE 'aiven%'` against `system.server_settings` returns all of it.
+1. **Patches are meant to go upstream.** An `aiven_` name has to be renamed back
+   when the patch is offered, and the fork then carries both spellings.
+2. **A rename costs every consumer.** Server settings cannot keep an alias in
+   the config file: `ServerSettings::checkUnknownSettings` rejects an unknown
+   top-level key at startup and on reload, so the managed configuration would
+   need a different name per version. Session and table settings can be stored
+   in table metadata and settings profiles, so a rename there needs an alias
+   for as long as the fork lives.
+3. **The old name works as a search key.** `git log -S` against a prior line
+   finds the patch without a rename table.
 
-The rename is only safe because a mismatch fails loud:
-`ServerSettings::checkUnknownSettings` runs at startup and on every config
-reload and throws on an unknown top-level key, so a stale config carrying the
-old name fails the reload instead of silently reverting the setting to its
-default. For `019` that is load-bearing — an empty `cluster_database` would turn
-its forced `ON CLUSTER` rewrite into a no-op. Check the guard still exists
-before extending the convention to a setting whose default is dangerous.
-
-- **No dual-name aliases.** Accepting both spellings is the silent fallback the
-  rename depends on not having.
-- **The configuration carrying the new name lands before or with the binary**,
-  since the tripwire fires on the old one.
-- Each dossier records the old and new names, so `git log -S` against a prior
-  line still works.
-- SQL surface is not renamed. Privileges and statements the fork adds are
-  customer-visible and stay as they are.
+- Fork-local settings say so in their description (`Aiven: …`), and the
+  dossier's `aiven_settings` key lists them, which keeps the fork's setting
+  surface enumerable.
+- Check a new name against upstream's settings before choosing it; a generic
+  name such as `cluster_database` can collide with a later upstream setting.
+- Names that already carry `aiven_` keep it: renaming them now would be the
+  same churn in the other direction.
+- No dual-name aliases. One setting has one name.
 
 ### Size on drift and test tier, not lines of code {#sizing}
 

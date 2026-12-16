@@ -9,11 +9,11 @@ aiven_absorbs: []
 aiven_changelog_category: 'Improvement'
 aiven_settings:
   - 'aiven_enable_replication_queue_size_limit'
-  - 'queue_size_to_delay_insert -> aiven_queue_size_to_delay_insert'
-  - 'queue_size_to_throw_insert -> aiven_queue_size_to_throw_insert'
-  - 'queues_total_size_to_delay_insert -> aiven_queues_total_size_to_delay_insert'
-  - 'queues_total_size_to_throw_insert -> aiven_queues_total_size_to_throw_insert'
-  - 'queue_size_monitor -> aiven_queue_size_monitor'
+  - 'queue_size_to_delay_insert'
+  - 'queue_size_to_throw_insert'
+  - 'queues_total_size_to_delay_insert'
+  - 'queues_total_size_to_throw_insert'
+  - 'queue_size_monitor'
 ---
 
 # Patch 008 — Replication queue size limit {#patch-008-replication-queue-size-limit}
@@ -35,7 +35,7 @@ with it.
 |---|---|---|
 | 25.8 | `d6e78ab9938674342224e2e58408fadccaae9ee7` | introduced, always on |
 | 26.3 | `patch-port(008)` `ee5c47ee13c` | `still-needed-but-rewrite`; gated behind the new default-off server setting `aiven_enable_replication_queue_size_limit` |
-| 26.8 | `patch-port(008)` | `still-needed-but-rewrite`, one commit. The insert gate is re-implemented for 26.8's split throw/delay checks; the total no longer lives in a `Context` map. Renamed: `queue_size_to_delay_insert`, `queue_size_to_throw_insert`, `queues_total_size_to_delay_insert`, `queues_total_size_to_throw_insert` and `queue_size_monitor` to their `aiven_` names, the old names kept as aliases |
+| 26.8 | `patch-port(008)` | `still-needed-but-rewrite`, one commit. The insert gate is re-implemented for 26.8's split throw/delay checks; the total no longer lives in a `Context` map. The port renamed the five threshold and monitor settings to `aiven_` names with the old names as aliases; `patch-fix(008)` restored the 26.3 names and dropped the aliases |
 
 ## Background (ClickHouse) {#background}
 
@@ -73,7 +73,7 @@ a replica *schedules*, not what other replicas pile up for it.
   a query-level value winning when set, throws, or returns the delay.
 - **Settings.** The server switch in `ServerSettings.cpp`; four thresholds each as session
   setting (`Settings.cpp`) and table setting (`MergeTreeSettings.cpp`); the session setting
-  `aiven_queue_size_monitor`; history rows in `SettingsChangesHistory.cpp`.
+  `queue_size_monitor`; history rows in `SettingsChangesHistory.cpp`.
 
 ## Problem {#problem}
 
@@ -134,25 +134,20 @@ itself.
 - With the switch off nothing is compared at all. On 26.3 a 0 threshold rejected inserts
   even with the switch off; that is fixed.
 
-### Fork settings are renamed, old names kept as aliases {#decision-rename-with-aliases}
+### The 26.3 names are kept {#decision-keep-names}
 
-- **Chosen:** the `aiven_` names from the
-  [naming rule](../runbooks/porting-doctrine.md#setting-naming), with the old names as
-  `DECLARE_WITH_ALIAS` aliases.
-- **Rejected:** no aliases, as the naming rule asks. These are session and table settings,
-  not only config keys: on 26.3 they could be stored in `CREATE TABLE ... SETTINGS` and
-  in SQL settings profiles, and a table whose metadata names an unknown setting does not
-  load. An alias maps the old name onto the same setting, so a stored value keeps
-  applying; it is not the silent fallback the rule guards against.
-- **Rejected:** marking the old names obsolete. Metadata would load, but stored values
-  would be ignored without a trace.
+- **Chosen:** the five settings keep their 26.3 names, with no alias.
+- **Rejected:** `aiven_` names with the old names as aliases, as first ported. A fork
+  setting offered upstream would have to be renamed back, and on 26.3 the names could be
+  stored in `CREATE TABLE ... SETTINGS` and in SQL settings profiles, so a rename needs
+  aliases that live as long as the fork does.
 
 ### The session copies stay {#decision-session-settings}
 
-- **Chosen:** the four thresholds and `aiven_queue_size_monitor` remain session settings
+- **Chosen:** the four thresholds and `queue_size_monitor` remain session settings
   as well as table settings.
 - **Rejected:** table settings only. The managed settings catalogue lists the session
-  settings, and removing them would be a second rename on the same upgrade.
+  settings, and removing them would break stored session values on the upgrade.
 
 ## Approach {#approach}
 
@@ -168,7 +163,7 @@ The gate adds the queue terms to the upstream checks. With `allow_throw` it thro
 and `max_delay_to_insert`, growing linearly from the delay threshold to the throw
 threshold, and the insert sleeps for the larger of this and the parts delay.
 
-`aiven_enable_replication_queue_size_limit` and `aiven_queue_size_monitor` are read when
+`aiven_enable_replication_queue_size_limit` and `queue_size_monitor` are read when
 the table object is created, the latter from the default profile, so changing either
 takes effect for a table on its next attach or server restart. With the switch off, the
 thread is never created and `getReplicationQueueSizesForInsert` is empty, so inserts take
@@ -202,16 +197,15 @@ Conclusion: `still-needed-but-rewrite`
 
 - **Who:** every service whose configuration enables
   `aiven_enable_replication_queue_size_limit`, which is every managed service.
-- **What they see:** while a replica lags by more than `aiven_queue_size_to_delay_insert`
+- **What they see:** while a replica lags by more than `queue_size_to_delay_insert`
   entries (50000) inserts slow down, up to `max_delay_to_insert` each; at
-  `aiven_queue_size_to_throw_insert` (100000) they fail with `LIMIT_EXCEEDED`. The server
+  `queue_size_to_throw_insert` (100000) they fail with `LIMIT_EXCEEDED`. The server
   totals are 100000 and 200000. `ReplicatedQueuesTotalSize` in `system.metrics` shows the
   total the gate compares.
 - **How to restore upstream behaviour:** raise the thresholds per table
   (`ALTER TABLE ... MODIFY SETTING`), per query, or in `<merge_tree>`; or disable the
   server switch.
 - **New versus 26.3:**
-  - The settings have `aiven_` names; the old names still work as aliases.
   - Detaching a table removes its queue from the server total. On 26.3 it stayed until
     the table was attached again or dropped.
   - `MOVE PARTITION ... TO TABLE` into a replicated table is now subject to the limit, and
@@ -241,19 +235,19 @@ thresholds for their own queries or tables, which only affects their own service
 - **Paths:** `tests/integration/test_aiven_replication_queue_size_limit/`
 - **Proves:** with the switch on, a stalled replica first delays and then rejects inserts;
   a query-level threshold overrides the table's; detaching the table removes its share of
-  the total; a stored pre-rename setting name still applies; with the switch off the same
+  the total; with the switch off the same
   inserts behave as upstream, also with a 0 threshold.
 - **Run:** `python -m ci.praktika run "integration" --test test_aiven_replication_queue_size_limit`,
   or `pytest` from `tests/integration` with `CLICKHOUSE_TESTS_SERVER_BIN_PATH` set.
 - **Evidence:** FAIL on the parent binary (the server rejects the unknown switch at
-  startup), PASS with the patch (3 passed, 2026-11-05).
+  startup), PASS with the patch (3 passed, 2026-11-05; `patch-fix(008)` later removed the alias test).
 
 ## Rollback {#rollback}
 
 - **Downgrade:** not supported; services only move forward.
 - **Revert in a later release:** no on-disk or Keeper format, and the only Keeper access is
   reads. The names are persistent state, though: table metadata and settings profiles can
-  store any of the nine names, and the configuration carries the switch. A release that
+  store any of the five names, and the configuration carries the switch. A release that
   drops this patch must keep every name declared as obsolete (see Retirement), or such
   tables do not load and such servers do not start.
 - **Disable without rebuild:** set `aiven_enable_replication_queue_size_limit` to false
@@ -265,7 +259,7 @@ An upstream insert gate on replication queue size, or an upstream Keeper-side li
 bounds per-replica queues. Re-check upstream on every uplift; this is also the patch to
 offer upstream.
 
-Retiring removes the mechanism, not the names: the `aiven_` session settings and their
-old-name aliases go to `OBSOLETE_SETTINGS` (`MAKE_OBSOLETE`), the table settings to
+Retiring removes the mechanism, not the names: the session settings go to
+`OBSOLETE_SETTINGS` (`MAKE_OBSOLETE`), the table settings to
 `MAKE_OBSOLETE_MERGE_TREE_SETTING`, and the server switch stays declared with
 `SettingsTierType::OBSOLETE`, as upstream does when it removes a setting.

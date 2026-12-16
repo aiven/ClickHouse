@@ -47,11 +47,11 @@ const VersionToSettingsChangesMap & getSettingsChangesHistory()
         });
         addSettingsChanges(settings_changes_history, "26.8",
         {
-            {"aiven_queue_size_to_delay_insert", 50000, 50000, "Aiven: new name of `queue_size_to_delay_insert` (replication queue size limit)."},
-            {"aiven_queue_size_to_throw_insert", 100000, 100000, "Aiven: new name of `queue_size_to_throw_insert` (replication queue size limit)."},
-            {"aiven_queues_total_size_to_delay_insert", 100000, 100000, "Aiven: new name of `queues_total_size_to_delay_insert` (replication queue size limit)."},
-            {"aiven_queues_total_size_to_throw_insert", 200000, 200000, "Aiven: new name of `queues_total_size_to_throw_insert` (replication queue size limit)."},
-            {"aiven_queue_size_monitor", true, true, "Aiven: new name of `queue_size_monitor` (replication queue size limit)."},
+            {"queue_size_to_delay_insert", 50000, 50000, "Aiven: fork setting of the replication queue size limit (`008`)."},
+            {"queue_size_to_throw_insert", 100000, 100000, "Aiven: fork setting of the replication queue size limit (`008`)."},
+            {"queues_total_size_to_delay_insert", 100000, 100000, "Aiven: fork setting of the replication queue size limit (`008`)."},
+            {"queues_total_size_to_throw_insert", 200000, 200000, "Aiven: fork setting of the replication queue size limit (`008`)."},
+            {"queue_size_monitor", true, true, "Aiven: fork setting of the replication queue size limit (`008`)."},
             {"allow_non_default_profile", true, true, "Aiven: new setting. When disabled, a settings profile assigned to a user, role or settings profile must be the default profile or inherit from it."},
             {"postgresql_connection_pool_ssl_mode", "prefer", "prefer", "Aiven: TLS mode of connections to PostgreSQL, carried from the previous Aiven release."},
             {"postgresql_connection_pool_ssl_root_cert", "", "", "Aiven: CA certificate of connections to PostgreSQL, carried from the previous Aiven release."},
@@ -1466,10 +1466,10 @@ const VersionToSettingsChangesMap & getMergeTreeSettingsChangesHistory()
 
         addSettingsChanges(merge_tree_settings_changes_history, "26.8",
         {
-            {"aiven_queue_size_to_delay_insert", 50000, 50000, "Aiven: new name of `queue_size_to_delay_insert` (replication queue size limit)."},
-            {"aiven_queue_size_to_throw_insert", 100000, 100000, "Aiven: new name of `queue_size_to_throw_insert` (replication queue size limit)."},
-            {"aiven_queues_total_size_to_delay_insert", 100000, 100000, "Aiven: new name of `queues_total_size_to_delay_insert` (replication queue size limit)."},
-            {"aiven_queues_total_size_to_throw_insert", 200000, 200000, "Aiven: new name of `queues_total_size_to_throw_insert` (replication queue size limit)."},
+            {"queue_size_to_delay_insert", 50000, 50000, "Aiven: fork setting of the replication queue size limit (`008`)."},
+            {"queue_size_to_throw_insert", 100000, 100000, "Aiven: fork setting of the replication queue size limit (`008`)."},
+            {"queues_total_size_to_delay_insert", 100000, 100000, "Aiven: fork setting of the replication queue size limit (`008`)."},
+            {"queues_total_size_to_throw_insert", 200000, 200000, "Aiven: fork setting of the replication queue size limit (`008`)."},
             {"aiven_use_early_fetch_pool", true, true, "Aiven: new name of `use_early_fetch_pool` (separate pool for fetches without a source replica)."},
             {"enable_row_mask_update_coalescing", false, true, "Enable row-mask update coalescing by default"},
             {"max_row_mask_update_coalescing_keys", 256, 256, "New setting"},
