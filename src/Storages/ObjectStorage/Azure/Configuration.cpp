@@ -5,6 +5,7 @@
 #if USE_AZURE_BLOB_STORAGE
 
 #include <Common/assert_cast.h>
+#include <Common/typeid_cast.h>
 #include <Storages/ObjectStorage/Azure/Configuration.h>
 #include <azure/storage/common/storage_credential.hpp>
 #include <Storages/NamedCollectionsHelpers.h>
@@ -19,6 +20,7 @@
 #include <azure/identity/managed_identity_credential.hpp>
 #include <azure/identity/workload_identity_credential.hpp>
 #include <azure/identity/client_secret_credential.hpp>
+#include <Core/ServerSettings.h>
 #include <Core/Settings.h>
 #include <Common/RemoteHostFilter.h>
 #include <Parsers/ASTIdentifier.h>
@@ -38,6 +40,11 @@ namespace Setting
     extern const SettingsBool azure_truncate_on_insert;
     extern const SettingsSchemaInferenceMode schema_inference_mode;
     extern const SettingsBool schema_inference_use_cache_for_azure;
+}
+
+namespace ServerSetting
+{
+    extern const ServerSettingsBool aiven_skip_azure_container_creation;
 }
 
 namespace ErrorCodes
@@ -93,6 +100,11 @@ ObjectStoragePtr StorageAzureConfiguration::createObjectStorage(ContextPtr conte
 {
     assertInitialized();
     check(context);
+
+    /// Containers are provisioned out of band, so `CREATE` must neither probe nor create them:
+    /// against an unreachable endpoint the probe holds the statement for all of the client's retries.
+    if (context->getServerSettings()[ServerSetting::aiven_skip_azure_container_creation])
+        connection_params.endpoint.container_already_exists = true;
 
     auto settings = AzureBlobStorage::getRequestSettings(context->getSettingsRef());
     auto client = AzureBlobStorage::getContainerClient(connection_params, is_readonly);
@@ -339,9 +351,16 @@ void AzureStorageParsedArguments::fromDisk(DiskPtr disk, ASTs & args, ContextPtr
     /// See `S3StorageParsedArguments::fromDisk` and issue #89300 for the rationale.
     while (auto inner = object_storage->getUnderlying())
         object_storage = std::move(inner);
-    const auto & azure_object_storage = assert_cast<const AzureObjectStorage &>(*object_storage);
+    /// A disk with `soft_delete` reports type Azure but does not expose its Azure object storage.
+    const auto * azure_object_storage = typeid_cast<const AzureObjectStorage *>(object_storage.get());
+    if (!azure_object_storage)
+        throw Exception(
+            ErrorCodes::BAD_ARGUMENTS,
+            "Disk `{}` cannot be used as a table storage: its object storage is `{}`, but a plain Azure object storage is required",
+            disk->getName(),
+            object_storage->getName());
 
-    connection_params = azure_object_storage.getConnectionParameters();
+    connection_params = azure_object_storage->getConnectionParameters();
     ParseFromDiskResult parsing_result = parseFromDisk(args, with_structure, context, disk->getPath());
 
     blob_path = "/" + parsing_result.path_suffix;

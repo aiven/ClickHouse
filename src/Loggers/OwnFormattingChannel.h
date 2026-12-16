@@ -8,6 +8,8 @@
 
 namespace DB
 {
+class SystemdJournalChannel;
+
 // Like Poco::FormattingChannel but supports the extended logging interface and log level filter
 class OwnFormattingChannel final : public Poco::Channel
 {
@@ -33,6 +35,8 @@ public:
 private:
     Poco::AutoPtr<OwnPatternFormatter> pFormatter;
     Poco::AutoPtr<Poco::Channel> pChannel;
+    /// Aiven `068`: `pChannel` if it is the journal, which also takes the message's metadata.
+    SystemdJournalChannel * journal_channel = nullptr;
     std::atomic<Poco::Message::Priority> priority;
 };
 

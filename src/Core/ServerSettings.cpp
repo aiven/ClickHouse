@@ -1334,7 +1334,7 @@ The threshold ratio for purging jemalloc relative to the memory available to Cli
 Duration in milliseconds that memory pressure must persist before dynamically adjusting jemalloc's `dirty_decay_ms`. When memory usage remains above the purge threshold for this period, automatic dirty page decay is disabled (`dirty_decay_ms=0`) to aggressively reclaim memory. When usage stays below the threshold for this period, the default decay behavior is restored. Set to 0 to disable dynamic adjustment and use jemalloc's default decay settings.
 )", 0) \
     DECLARE(Bool, memory_worker_correct_memory_tracker, 0, R"(
-Whether background memory worker should correct internal memory tracker based on the information from external sources like jemalloc and cgroups
+Whether background memory worker should correct internal memory tracker based on the information from external sources like jemalloc and cgroups. Aiven: swapped-out memory of the process (`/proc/self/status`) is added.
 )", 0) \
     DECLARE(Bool, memory_worker_use_cgroup, true, "Use current cgroup memory usage information to correct memory tracking.", 0) \
     DECLARE(Double, memory_worker_rss_speculative_reserve_ratio, getDefaultMemoryWorkerRssSpeculativeReserveRatio(), R"(
@@ -1367,6 +1367,10 @@ Disables `INSERT`, `ALTER`, and `DELETE` queries so read-only replicas do not cr
 
 Writes to external storage through engines such as `S3`, `DataLake`, `MySQL`, `PostgreSQL`, and `Kafka` remain allowed. Background streaming from `Kafka`, `RabbitMQ`, `NATS`, and `S3Queue` tables into attached materialized views is disabled because it produces `MergeTree` parts and merge work on this replica.
 )", 0) \
+    DECLARE(String, aiven_reserved_replicated_database_prefixes, "", R"(Comma separated list of prohibited replicated database prefixes.)", 0) \
+    DECLARE(String, aiven_user_with_indirect_database_creation, "", R"(Database creation for this user is simplified by setting necessary parameters automatically and prohibiting dangerous behaviour.)", 0) \
+    DECLARE(String, aiven_cluster_database, "", R"(Database used as the reference for cluster-wide database creation.)", 0) \
+    DECLARE(String, aiven_dictionary_user, "default", R"(Aiven: the user that runs the queries of a dictionary with a `clickhouse` source on this server. A local source may name no other user.)", 0) \
     DECLARE(UInt64, parts_kill_delay_period, 30, R"(
 Period to completely remove parts for SharedMergeTree. Only available in ClickHouse Cloud
 )", 0) \
@@ -1853,12 +1857,17 @@ The server will not exit if IPv6 or IPv4 networks are unavailable while trying t
 )", 0) \
     DECLARE(Bool, mysql_require_secure_transport, false, R"(If set to true, secure communication is required with clients over [mysql_port](/reference/settings/server-settings/settings/mysql#mysql_port). Connection with option `<--ssl-mode=none>` will be refused. Use it with [OpenSSL](/reference/settings/server-settings/settings/other#openssl) settings.)", 0) \
     DECLARE(Bool, postgresql_require_secure_transport, false, R"(If set to true, secure communication is required with clients over [postgresql_port](/reference/settings/server-settings/settings/postgresql#postgresql_port). Connection with option `<sslmode=disable>` will be refused. Use it with [OpenSSL](/reference/settings/server-settings/settings/other#openssl) settings.)", 0) \
+    DECLARE(Bool, enforce_https_for_url_storage, false, R"(If set to true, the `URL` table engine, the `url` and `urlCluster` table functions, and HTTP dictionary sources accept only `https://` endpoints; `http://` is rejected. Every URL these engines request is checked. This is a server-level setting that can only be set in the server configuration and cannot be overridden in a session.)", 0) \
     DECLARE(Bool, aiven_enable_replication_queue_size_limit, false, R"(
 Aiven: enables the replication queue size limit. Each `ReplicatedMergeTree` table then monitors the replication queues of its replicas in Keeper, and inserts are delayed or rejected once the `queue_size_to_*_insert` or `queues_total_size_to_*_insert` thresholds are reached, so that a slow replica cannot grow its queue in Keeper without bound. When disabled, inserts behave as upstream. Read when a table starts. This is a server-level setting and cannot be overridden in a session.)", 0) \
     DECLARE(Bool, aiven_enforce_default_replication_path, false, R"(
 Aiven: a `ReplicatedMergeTree` table must use the server's `default_replica_path` and `default_replica_name`. A new definition (`CREATE`, an `ATTACH` with a full definition, or `RESTORE`) that names a different ZooKeeper path or replica name is rejected with `BAD_ARGUMENTS`; omitting both arguments, or writing the defaults literally, is accepted. Tables that already exist keep loading. Disabled by default; behaves exactly like upstream when off. This is a server-level setting and cannot be overridden in a session.)", 0) \
+    DECLARE(Bool, aiven_prohibit_tmp_table_creation, false, R"(
+Aiven: table names starting with `.tmp` are reserved for the temporary tables of the engine, such as those of refreshable materialized views and `CREATE OR REPLACE`. A new definition (`CREATE`, including `CREATE OR REPLACE` and `CREATE ... AS SELECT`, or an `ATTACH` with a full definition) with such a name is rejected with `BAD_ARGUMENTS`, as is a `RENAME` or `EXCHANGE` in a `Replicated` database that would give a table such a name. Tables that already exist keep loading. Disabled by default; behaves exactly like upstream when off. This is a server-level setting and cannot be overridden in a session.)", 0) \
     DECLARE(Bool, aiven_replace_mergetree_with_replicated, false, R"(
 Aiven: in a `Replicated` database, a new table with a non-replicated `*MergeTree` engine (for example `MergeTree` or `SummingMergeTree`) is created with its `Replicated*` engine instead, so its data is replicated like its definition. Applies when a replica applies the database's DDL log entry, never to `ATTACH`, and only when the `Replicated*` engine exists. Disabled by default; behaves exactly like upstream when off. This is a server-level setting and cannot be overridden in a session.)", 0) \
+    DECLARE(Bool, aiven_skip_azure_container_creation, false, R"(
+Aiven: Azure Blob Storage containers are assumed to exist. `CREATE TABLE ... ENGINE = AzureBlobStorage(...)`, the `azureBlobStorage` table functions and other Azure object storage created from SQL skip the container existence check and never create the container, so the statement makes no request to Azure; a missing container is reported when data is first written. Azure disks are not affected; they have their own `container_already_exists` option. Disabled by default; behaves exactly like upstream when off. This is a server-level setting and cannot be overridden in a session.)", 0) \
     DECLARE(Bool, skip_check_for_incorrect_settings, false, R"(
 If set to true, server settings will not be checked for correctness.
 

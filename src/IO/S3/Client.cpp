@@ -32,7 +32,11 @@
 #include <IO/S3/PocoHTTPClientFactory.h>
 #include <IO/S3/AWSLogger.h>
 #include <IO/S3/Credentials.h>
+#include <IO/S3/AWSAuthV4DelegatedSigner.h>
 #include <Interpreters/Context.h>
+
+#include <aws/core/auth/signer-provider/DefaultAuthSignerProvider.h>
+#include <aws/core/Region.h>
 
 #include <Common/assert_cast.h>
 #include <Common/logger_useful.h>
@@ -306,6 +310,8 @@ Client::Client(
 
     detect_region = provider_type == ProviderType::AWS && explicit_region == Aws::Region::AWS_GLOBAL;
 
+    delegateSigningIfConfigured();
+
     if (shared_cache)
         cache = shared_cache;
     else
@@ -337,7 +343,24 @@ Client::Client(
 
     logConfiguration();
 
+    delegateSigningIfConfigured();
+
     ProfileEvents::increment(ProfileEvents::TinyS3Clients);
+}
+
+void Client::delegateSigningIfConfigured()
+{
+    if (client_settings.signature_delegation_url.empty())
+        return;
+
+    /// Same service, region and payload policy as the S3 Express provider of the SDK constructor.
+    auto signer = std::make_shared<AWSAuthV4DelegatedSigner>(
+        client_settings.signature_delegation_url,
+        credentials_provider,
+        Aws::Region::ComputeSignerRegion(client_configuration.region),
+        sign_payloads);
+    m_signerProvider = std::make_shared<Aws::Auth::DefaultAuthSignerProvider>(signer);
+    LOG_TRACE(log, "Requests are signed by the signing service at {}", client_settings.signature_delegation_url);
 }
 
 
@@ -1376,6 +1399,7 @@ PocoHTTPClientConfiguration ClientFactory::createClientConfiguration( // NOLINT
     bool s3_slow_all_threads_after_network_error,
     bool s3_slow_all_threads_after_retryable_error,
     bool enable_s3_requests_logging,
+    const std::optional<String> & ca_path,
     bool for_disk_s3,
     std::optional<std::string> opt_disk_name,
     const HTTPRequestThrottler & request_throttler,
@@ -1397,6 +1421,7 @@ PocoHTTPClientConfiguration ClientFactory::createClientConfiguration( // NOLINT
         s3_slow_all_threads_after_network_error,
         s3_slow_all_threads_after_retryable_error,
         enable_s3_requests_logging,
+        ca_path,
         for_disk_s3,
         opt_disk_name,
         context->getGlobalContext()->getSettingsRef()[Setting::s3_use_adaptive_timeouts],

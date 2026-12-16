@@ -11,6 +11,7 @@
 #include <Common/quoteString.h>
 #include <Common/setThreadName.h>
 #include <Common/config_version.h>
+#include <config_register.h>
 #include <Common/ISlotControl.h>
 #include <Common/Scheduler/IResourceManager.h>
 #include <Common/AsyncLoader.h>
@@ -483,6 +484,7 @@ namespace ErrorCodes
     extern const int ILLEGAL_COLUMN;
     extern const int NUMBER_OF_COLUMNS_DOESNT_MATCH;
     extern const int CLUSTER_DOESNT_EXIST;
+    extern const int BAD_GET;
     extern const int SET_NON_GRANTED_ROLE;
     extern const int UNKNOWN_DISK;
     extern const int UNKNOWN_READ_METHOD;
@@ -4239,6 +4241,11 @@ void Context::waitForDictionariesLoad() const
 
 void Context::loadOrReloadUserDefinedExecutableFunctions(const Poco::Util::AbstractConfiguration & config)
 {
+#if !REGISTER_EXECUTABLE_UDF
+    /// Aiven patch N06: executable UDFs are compiled out. No configuration repository is registered, neither for
+    /// `user_defined_executable_functions_config` nor for the directory where drivers write their definitions.
+    UNUSED(config);
+#else
     auto patterns_values = getMultipleValuesFromConfig(config, "", "user_defined_executable_functions_config");
     std::unordered_set<std::string> patterns(patterns_values.begin(), patterns_values.end());
 
@@ -4289,10 +4296,17 @@ void Context::loadOrReloadUserDefinedExecutableFunctions(const Poco::Util::Abstr
             shared->dynamic_user_defined_executable_functions_xmls = external_user_defined_executable_functions_loader.addConfigRepository(std::move(repository));
         }
     }
+#endif
 }
 
 void Context::loadUserDefinedExecutableFunctionDrivers(const Poco::Util::AbstractConfiguration & config) const
 {
+#if !REGISTER_EXECUTABLE_UDF
+    /// Aiven patch N06: executable UDFs are compiled out, so the driver registry stays empty whatever
+    /// `allow_experimental_executable_udf_drivers` says.
+    UNUSED(config);
+    UserDefinedExecutableFunctionDriverRegistry::instance().loadDriversFromConfigs({});
+#else
     /// The feature is experimental and disabled by default. When disabled, keep the registry empty so no
     /// drivers are usable, and clear any drivers a previous configuration may have loaded.
     /// Read the gate from the passed configuration rather than from the startup-time `shared->server_settings`:
@@ -4351,6 +4365,7 @@ void Context::loadUserDefinedExecutableFunctionDrivers(const Poco::Util::Abstrac
     }
 
     UserDefinedExecutableFunctionDriverRegistry::instance().loadDriversFromConfigs(driver_configs);
+#endif
 }
 
 const IUserDefinedSQLObjectsStorage & Context::getUserDefinedSQLObjectsStorage() const
@@ -4390,6 +4405,12 @@ WasmModuleManager * Context::initWasmModuleManager()
     if (shared->wasm_module_manager)
         return shared->wasm_module_manager.get();
 
+#if !REGISTER_WEBASSEMBLY_UDF
+    /// Aiven patch N01: the WebAssembly UDF subsystem is compiled out, whatever `allow_experimental_webassembly_udf`
+    /// says. Without a module manager `getWasmModuleManager` throws `SUPPORT_IS_DISABLED`,
+    /// `system.webassembly_modules` is not attached and `CREATE FUNCTION ... LANGUAGE WASM` is rejected.
+    return nullptr;
+#else
     if (!shared->server_settings[ServerSetting::allow_experimental_webassembly_udf])
         return nullptr;
 
@@ -4401,6 +4422,7 @@ WasmModuleManager * Context::initWasmModuleManager()
     shared->wasm_module_manager = std::make_unique<WasmModuleManager>(std::move(user_scripts_disk), /* user_scripts_path_ */ "wasm", engine_name);
 
     return shared->wasm_module_manager.get();
+#endif
 }
 
 bool Context::hasWasmModuleManager() const
@@ -6570,10 +6592,18 @@ UInt16 Context::getTCPPort() const
 
 std::optional<UInt16> Context::getTCPPortSecure() const
 {
-    const auto & config = getConfigRef();
-    if (config.has("tcp_port_secure"))
-        return config.getInt("tcp_port_secure");
-    return {};
+    /// Aiven `038`: the port the server listens on. The configuration may not have it yet, e.g. when
+    /// it comes from ZooKeeper (`from_zk`).
+    return tryGetServerPort("tcp_port_secure");
+}
+
+std::optional<UInt16> Context::tryGetServerPort(const String & port_name) const
+{
+    std::lock_guard lock(shared->server_ports_mutex);
+    auto it = shared->server_ports.find(port_name);
+    if (it == shared->server_ports.end())
+        return {};
+    return it->second;
 }
 
 void Context::registerServerPort(String port_name, UInt16 port)
@@ -6587,11 +6617,9 @@ void Context::registerServerPort(String port_name, UInt16 port)
 
 UInt16 Context::getServerPort(const String & port_name) const
 {
-    std::lock_guard lock(shared->server_ports_mutex);
-    auto it = shared->server_ports.find(port_name);
-    if (it == shared->server_ports.end())
-        throw Exception(ErrorCodes::CLUSTER_DOESNT_EXIST, "There is no port named {}", port_name);
-    return it->second;
+    if (auto port = tryGetServerPort(port_name))
+        return *port;
+    throw Exception(ErrorCodes::BAD_GET, "There is no port named {}", port_name);
 }
 
 size_t Context::getMaxPendingMutationsToWarn() const

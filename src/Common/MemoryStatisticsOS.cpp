@@ -32,7 +32,8 @@ namespace ErrorCodes
     extern const int CANNOT_CLOSE_FILE;
 }
 
-static constexpr auto filename = "/proc/self/statm";
+/// Aiven `041`: `status` rather than `statm`, because only `status` has the swapped-out size.
+static constexpr auto filename = "/proc/self/status";
 
 MemoryStatisticsOS::MemoryStatisticsOS()
 {
@@ -63,7 +64,8 @@ MemoryStatisticsOS::Data MemoryStatisticsOS::get() const
 {
     Data data{};
 
-    constexpr size_t buf_size = 1024;
+    /// `status` is longer than `statm`; the fields we need are in its first 2 kB.
+    constexpr size_t buf_size = 4096;
     char buf[buf_size];
 
     ssize_t res = 0;
@@ -86,25 +88,45 @@ MemoryStatisticsOS::Data MemoryStatisticsOS::get() const
 
     ReadBufferFromMemory in(buf, res);
 
-    uint64_t unused = 0;
-    readIntText(data.virt, in);
-    skipWhitespaceIfAny(in);
-    readIntText(data.resident, in);
-    skipWhitespaceIfAny(in);
-    readIntText(data.shared, in);
-    skipWhitespaceIfAny(in);
-    readIntText(data.code, in);
-    skipWhitespaceIfAny(in);
-    readIntText(unused, in);
-    skipWhitespaceIfAny(in);
-    readIntText(data.data_and_stack, in);
+    /// Lines are "Name:   value kB". The fields of `statm` map to: size = VmSize, resident = VmRSS,
+    /// shared = RssFile + RssShmem, text = VmExe + VmLib, data = VmData + VmStk.
+    while (!in.eof())
+    {
+        String name;
+        readString(name, in);
+        skipWhitespaceIfAny(in);
+        uint64_t value = 0;
+        if (name == "VmSize:")
+            readIntText(data.virt, in);
+        else if (name == "VmRSS:")
+            readIntText(data.resident, in);
+        else if (name == "VmSwap:")
+            readIntText(data.swap, in);
+        else if (name == "RssFile:" || name == "RssShmem:")
+        {
+            readIntText(value, in);
+            data.shared += value;
+        }
+        else if (name == "VmData:" || name == "VmStk:")
+        {
+            readIntText(value, in);
+            data.data_and_stack += value;
+        }
+        else if (name == "VmExe:" || name == "VmLib:")
+        {
+            readIntText(value, in);
+            data.code += value;
+        }
+        skipToNextLineOrEOF(in);
+    }
 
-    size_t page_size = static_cast<size_t>(::getPageSize());
-    data.virt *= page_size;
-    data.resident *= page_size;
-    data.shared *= page_size;
-    data.code *= page_size;
-    data.data_and_stack *= page_size;
+    /// All in kB.
+    data.virt *= 1024;
+    data.resident *= 1024;
+    data.swap *= 1024;
+    data.shared *= 1024;
+    data.code *= 1024;
+    data.data_and_stack *= 1024;
 
     return data;
 }

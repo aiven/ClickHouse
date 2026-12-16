@@ -1,0 +1,4 @@
+postgresql_connection_pool_connect_timeout	postgresql_connection_attempt_timeout
+postgresql_connection_pool_max_tries	postgresql_connection_pool_retries
+5	6
+7	8

@@ -35,6 +35,8 @@
 
 #include <filesystem>
 
+#include <config_register.h>
+
 
 namespace DB
 {
@@ -386,6 +388,11 @@ static std::optional<BlockIO> tryExecuteWithDriver(const ASTPtr & query_ptr, Con
     auto * create_function_query = updated_query_ptr->as<ASTCreateFunctionWithDriverQuery>();
     if (!create_function_query)
         return std::nullopt;
+
+    /// Aiven patch N06: with executable UDFs compiled out, a driver cannot create one whatever
+    /// `allow_experimental_executable_udf_drivers` says.
+    if (!REGISTER_EXECUTABLE_UDF)
+        throw Exception(ErrorCodes::SUPPORT_IS_DISABLED, "Executable user-defined functions are not supported in this build");
 
     /// Read the experimental gate from the live configuration rather than from the startup-time `ServerSettings`
     /// returned by `getServerSettings` (which `SYSTEM RELOAD CONFIG` does not refresh), so that toggling

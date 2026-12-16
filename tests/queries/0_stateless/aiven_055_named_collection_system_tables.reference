@@ -1,0 +1,20 @@
+-- default
+t_mysql	1
+t_pg	1
+t_plain	0
+t_s3	1
+-- with CREATE TABLE
+t_mysql	1
+t_pg	1
+t_plain	0
+t_s3	1
+-- without CREATE TABLE
+t_mysql	0
+t_pg	0
+t_plain	0
+t_s3	0
+-- exact names
+t_mysql	nc_mysql
+t_pg	nc_pg
+t_plain	
+t_s3	nc_s3

@@ -118,6 +118,10 @@ public:
     /// Returns true if the storage receives data from a remote server or servers.
     virtual bool isRemote() const { return false; }
 
+    /// Aiven `055`: name of the named collection the storage was created from, for
+    /// `system.tables.named_collection`.
+    virtual std::optional<String> getNamedCollection() const { return std::nullopt; }
+
     /// Returns true for storages that do not store data themselves but read it from other tables,
     /// e.g. `Distributed`, `Merge`, `Buffer`, `Alias`. The `_table` and `_database` virtual columns
     /// of the rows read from such a storage carry the name of the table that actually produced

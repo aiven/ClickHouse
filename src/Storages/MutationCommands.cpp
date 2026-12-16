@@ -326,7 +326,7 @@ void MutationCommands::writeText(WriteBuffer & out, bool with_pure_metadata_comm
     {
         e.addMessage(
             "Serialized mutation commands cannot be parsed back (this indicates a mismatch between the AST formatter "
-            "and the parser; it's a bug); refusing to write them out: {}", commands_str);
+            "and the parser; it's a bug); refusing to write them out: {}", toString(with_pure_metadata_commands));
         throw;
     }
 
@@ -352,7 +352,15 @@ void MutationCommands::readText(ReadBuffer & in, bool with_pure_metadata_command
 
 std::string MutationCommands::toString(bool with_pure_metadata_commands) const
 {
-    return ast(with_pure_metadata_commands)->formatWithSecretsOneLine();
+    return ast(with_pure_metadata_commands)->formatForLogging();
+}
+
+String formatMutationCommandForDisplay(const String & ast_text)
+{
+    auto alter = parseAlterCommand(ast_text, DBMS_DEFAULT_MAX_PARSER_DEPTH, DBMS_DEFAULT_MAX_PARSER_BACKTRACKS);
+    if (!alter)
+        return {};
+    return alter->formatForLogging();
 }
 
 

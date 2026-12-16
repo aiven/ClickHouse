@@ -62,7 +62,7 @@ static const ValidateKeysMultiset<ExternalDatabaseEqualKeysSet> dictionary_allow
     "query", "where", "name" /* name_collection */, "socket",
     "share_connection", "fail_on_connection_loss", "close_connection",
     "ssl_ca", "ssl_cert", "ssl_key",
-    "ssl_ca_pem", "ssl_cert_pem", "ssl_key_pem",
+    "ssl_ca_pem", "ssl_cert_pem", "ssl_key_pem", "ssl_mode", "ssl_root_cert",
     "enable_local_infile", "opt_reconnect", "enable_compression",
     "connect_timeout", "mysql_connect_timeout",
     "mysql_rw_timeout", "rw_timeout"};
@@ -76,7 +76,7 @@ static const ValidateKeysMultiset<ExternalDatabaseEqualKeysSet> dictionary_allow
 static void checkNoSSLPaths(const Poco::Util::AbstractConfiguration & config, const std::string & prefix)
 {
     static const std::initializer_list<std::pair<std::string_view, std::string_view>> keys
-        = {{"ssl_ca", "ssl_ca_pem"}, {"ssl_cert", "ssl_cert_pem"}, {"ssl_key", "ssl_key_pem"}};
+        = {{"ssl_ca", "ssl_ca_pem"}, {"ssl_root_cert", "ssl_ca_pem"}, {"ssl_cert", "ssl_cert_pem"}, {"ssl_key", "ssl_key_pem"}};
 
     for (const auto & [key, contents_key] : keys)
     {

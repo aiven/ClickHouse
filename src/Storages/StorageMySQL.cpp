@@ -83,9 +83,11 @@ StorageMySQL::StorageMySQL(
     const ConstraintsDescription & constraints_,
     const String & comment,
     ContextPtr context_,
-    const MySQLSettings & mysql_settings_)
+    const MySQLSettings & mysql_settings_,
+    std::optional<String> named_collection_)
     : StorageWithCommonVirtualColumns(table_id_)
     , WithContext(context_->getGlobalContext())
+    , named_collection_name(std::move(named_collection_))
     , remote_database_name(remote_database_name_)
     , remote_table_or_query(remote_table_or_query_)
     , replace_query{replace_query_}
@@ -404,8 +406,10 @@ mysqlxx::SSLParams StorageMySQL::getSSLParams(const NamedCollection & named_coll
         return value;
     };
 
+    /// Aiven: `ssl_root_cert` is the name of `ssl_ca` in the previous Aiven release.
     mysqlxx::SSLParams ssl_params;
-    ssl_params.ca_path = get_path("ssl_ca", "ssl_ca_pem");
+    ssl_params.mode = mysqlxx::SSLParams::parseMode(named_collection.getOrDefault<String>("ssl_mode", "prefer"));
+    ssl_params.ca_path = get_path(getUsedKeyName(named_collection, "ssl_ca", "ssl_root_cert"), "ssl_ca_pem");
     ssl_params.cert_path = get_path("ssl_cert", "ssl_cert_pem");
     ssl_params.key_path = get_path("ssl_key", "ssl_key_pem");
     ssl_params.ca_pem = named_collection.getOrDefault<String>("ssl_ca_pem", "");
@@ -420,7 +424,7 @@ mysqlxx::SSLParams StorageMySQL::extractSSLParamsFromArguments(ASTs & arguments,
     /// contents are accepted there: a path is taken from the server configuration file alone, for the
     /// reason described at `getSSLParams`.
     static const std::initializer_list<std::pair<std::string_view, std::string_view>> tls_keys
-        = {{"ssl_ca", "ssl_ca_pem"}, {"ssl_cert", "ssl_cert_pem"}, {"ssl_key", "ssl_key_pem"}};
+        = {{"ssl_ca", "ssl_ca_pem"}, {"ssl_root_cert", "ssl_ca_pem"}, {"ssl_cert", "ssl_cert_pem"}, {"ssl_key", "ssl_key_pem"}};
 
     std::map<String, String> values;
 
@@ -436,7 +440,7 @@ mysqlxx::SSLParams StorageMySQL::extractSSLParamsFromArguments(ASTs & arguments,
             break;
 
         const String key = identifier->name();
-        bool is_contents_key = false;
+        bool is_contents_key = key == "ssl_mode";
         for (const auto & [path_key, contents_key] : tls_keys)
         {
             if (key == path_key)
@@ -469,6 +473,8 @@ mysqlxx::SSLParams StorageMySQL::extractSSLParamsFromArguments(ASTs & arguments,
     };
 
     mysqlxx::SSLParams ssl_params;
+    if (values.contains("ssl_mode"))
+        ssl_params.mode = mysqlxx::SSLParams::parseMode(get("ssl_mode"));
     ssl_params.ca_pem = get("ssl_ca_pem");
     ssl_params.cert_pem = get("ssl_cert_pem");
     ssl_params.key_pem = get("ssl_key_pem");
@@ -482,7 +488,7 @@ StorageMySQL::Configuration StorageMySQL::processNamedCollectionResult(
 
     ValidateKeysMultiset<ExternalDatabaseEqualKeysSet> optional_arguments
         = {"replace_query", "on_duplicate_clause", "addresses_expr", "host", "hostname", "port",
-           "ssl_ca", "ssl_cert", "ssl_key", "ssl_ca_pem", "ssl_cert_pem", "ssl_key_pem"};
+           "ssl_ca", "ssl_cert", "ssl_key", "ssl_ca_pem", "ssl_cert_pem", "ssl_key_pem", "ssl_mode", "ssl_root_cert"};
     auto mysql_settings_names = storage_settings.getAllRegisteredNames();
     for (const auto & name : mysql_settings_names)
         optional_arguments.insert(name);
@@ -525,6 +531,7 @@ StorageMySQL::Configuration StorageMySQL::processNamedCollectionResult(
     configuration.replace_query = named_collection.getOrDefault<UInt64>("replace_query", false);
     configuration.on_duplicate_clause = named_collection.getOrDefault<String>("on_duplicate_clause", "");
     configuration.ssl_params = getSSLParams(named_collection);
+    configuration.named_collection = named_collection.getName();
 
     storage_settings.loadFromNamedCollection(named_collection);
 
@@ -640,7 +647,8 @@ void registerStorageMySQL(StorageFactory & factory)
             args.constraints,
             args.comment,
             args.getContext(),
-            mysql_settings);
+            mysql_settings,
+            configuration.named_collection);
     },
     {
         .supports_settings = true,

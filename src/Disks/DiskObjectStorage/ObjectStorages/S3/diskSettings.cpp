@@ -161,6 +161,7 @@ getClient(const S3::URI & url, const S3Settings & settings, ContextPtr context, 
         s3_slow_all_threads_after_network_error,
         /* s3_slow_all_threads_after_retryable_error = */ false,
         enable_s3_requests_logging,
+        settings.ca_path,
         for_disk_s3,
         opt_disk_name,
         request_settings.request_throttler,
@@ -196,7 +197,8 @@ getClient(const S3::URI & url, const S3Settings & settings, ContextPtr context, 
         .use_virtual_addressing = url.is_virtual_hosted_style,
         .disable_checksum = auth_settings[S3AuthSetting::disable_checksum],
         .gcs_issue_compose_request = auth_settings[S3AuthSetting::gcs_issue_compose_request],
-        .is_s3express_bucket = is_s3_express_bucket
+        .is_s3express_bucket = is_s3_express_bucket,
+        .signature_delegation_url = settings.signature_delegation_url,
     };
 
     auto credentials_configuration = S3::CredentialsConfiguration

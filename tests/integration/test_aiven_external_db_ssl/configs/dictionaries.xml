@@ -1,0 +1,46 @@
+<clickhouse>
+    <!-- A MySQL source in the server configuration, with the TLS keys under their earlier names. -->
+    <dictionary>
+        <name>mysql_config_verify_full</name>
+        <source>
+            <mysql>
+                <host>mysql80</host>
+                <port>3306</port>
+                <user>root</user>
+                <password>ClickHouse_MySQL_P@ssw0rd</password>
+                <db>clickhouse</db>
+                <query>SELECT id, id AS value FROM clickhouse.ssl_probe</query>
+                <ssl_mode>verify-full</ssl_mode>
+                <ssl_root_cert>/etc/clickhouse-server/aiven_external_db_ca.crt</ssl_root_cert>
+            </mysql>
+        </source>
+        <layout><flat/></layout>
+        <structure>
+            <id><name>id</name></id>
+            <attribute><name>value</name><type>UInt64</type><null_value>0</null_value></attribute>
+        </structure>
+        <lifetime>0</lifetime>
+    </dictionary>
+
+    <!-- The same without a CA: the server certificate is verified against the system CA store. -->
+    <dictionary>
+        <name>mysql_config_verify_full_no_ca</name>
+        <source>
+            <mysql>
+                <host>mysql80</host>
+                <port>3306</port>
+                <user>root</user>
+                <password>ClickHouse_MySQL_P@ssw0rd</password>
+                <db>clickhouse</db>
+                <query>SELECT id, id AS value FROM clickhouse.ssl_probe</query>
+                <ssl_mode>verify-full</ssl_mode>
+            </mysql>
+        </source>
+        <layout><flat/></layout>
+        <structure>
+            <id><name>id</name></id>
+            <attribute><name>value</name><type>UInt64</type><null_value>0</null_value></attribute>
+        </structure>
+        <lifetime>0</lifetime>
+    </dictionary>
+</clickhouse>

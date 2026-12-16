@@ -87,9 +87,15 @@ private:
 
     String formatTableName(const String & table_name, bool quoted = true) const;
 
+    /// Aiven `034`: the functions below talk to PostgreSQL and must be called without `mutex`, so
+    /// that an unreachable PostgreSQL server does not block `system.tables`, `DROP DATABASE`, etc.
     bool checkPostgresTable(const String & table_name) const;
 
-    StoragePtr fetchTable(const String & table_name, ContextPtr context, bool table_checked) const TSA_REQUIRES(mutex);
+    /// Builds the table from its structure in PostgreSQL, null if it has no columns.
+    StoragePtr fetchTable(const String & table_name, const String & db_name, ContextPtr context) const;
+
+    /// Checks that the table exists in PostgreSQL and returns it, from `cached_tables` if possible.
+    StoragePtr getCheckedTable(const String & table_name, ContextPtr context, bool skip_detached) const;
 
     void removeOutdatedTables();
 

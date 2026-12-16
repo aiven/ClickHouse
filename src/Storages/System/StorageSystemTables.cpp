@@ -404,6 +404,10 @@ StorageSystemTables::StorageSystemTables(const StorageID & table_id_)
             "(the `TO` target, or the implicit `.inner.*` table). Empty for other engines."
         },
         {"definer", std::make_shared<DataTypeString>(), "SQL security definer's name used for the table."},
+        {"named_collection", std::make_shared<DataTypeString>(),
+            "The name of the named collection the table was created from, if any. Empty without the "
+            "`CREATE TABLE` privilege on the table, like `engine_full`."
+        },
     };
 
     description.setAliases({
@@ -1147,6 +1151,21 @@ protected:
                 {
                     if (metadata_snapshot && metadata_snapshot->sql_security_type == SQLSecurityType::DEFINER)
                         res_columns[res_index++]->insert(*metadata_snapshot->definer);
+                    else
+                        res_columns[res_index++]->insertDefault();
+                }
+
+                if (columns_mask[src_index++])
+                {
+                    /// Aiven `055`: the collection is part of the engine clause, so it needs the same
+                    /// privilege as `engine_full` (Aiven `011`).
+                    std::optional<String> named_collection;
+                    if (table && can_expose_metadata
+                        && access->isGranted(AccessType::CREATE_TABLE, database_name, table_name)
+                        && (!alias || alias->isTargetTableGranted(context, AccessType::CREATE_TABLE, {})))
+                        named_collection = table->getNamedCollection();
+                    if (named_collection)
+                        res_columns[res_index++]->insert(*named_collection);
                     else
                         res_columns[res_index++]->insertDefault();
                 }

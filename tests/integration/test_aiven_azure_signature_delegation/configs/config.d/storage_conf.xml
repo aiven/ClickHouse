@@ -1,0 +1,93 @@
+<clickhouse>
+    <storage_configuration>
+        <disks>
+            <!-- Positive: signing is delegated to the in-container proxy at /sign, and both the proxy
+                 and the storage are reached over IPv6. The disk has no usable key, so a request can
+                 only succeed if the signature came from the proxy. Files above 1 KiB are uploaded as
+                 blocks, smaller ones as a single blob. -->
+            <az_delegated>
+                <type>azure_blob_storage</type>
+                <storage_account_url>http://[::1]:10000/devstoreaccount1</storage_account_url>
+                <container_name>delegated</container_name>
+                <storage_prefix>tiered/</storage_prefix>
+                <container_already_exists>true</container_already_exists>
+                <account_name>devstoreaccount1</account_name>
+                <account_key>no-key</account_key>
+                <signature_delegation_url>http://[::1]:8080/sign</signature_delegation_url>
+                <max_single_part_upload_size>1024</max_single_part_upload_size>
+                <skip_access_check>true</skip_access_check>
+            </az_delegated>
+            <!-- Negative: the proxy returns a well-formed but wrong signature, so Azurite rejects the
+                 request. One attempt, because the client retries 403 responses. -->
+            <az_delegated_wrong>
+                <type>azure_blob_storage</type>
+                <storage_account_url>http://[::1]:10000/devstoreaccount1</storage_account_url>
+                <container_name>delegated</container_name>
+                <storage_prefix>wrong/</storage_prefix>
+                <container_already_exists>true</container_already_exists>
+                <account_name>devstoreaccount1</account_name>
+                <account_key>no-key</account_key>
+                <signature_delegation_url>http://127.0.0.1:8080/sign_wrong</signature_delegation_url>
+                <max_tries>1</max_tries>
+                <skip_access_check>true</skip_access_check>
+            </az_delegated_wrong>
+            <!-- Fail closed: the proxy answers 404, so the request must not be sent at all. -->
+            <az_delegated_unavailable>
+                <type>azure_blob_storage</type>
+                <storage_account_url>http://[::1]:10000/devstoreaccount1</storage_account_url>
+                <container_name>delegated</container_name>
+                <storage_prefix>unavailable/</storage_prefix>
+                <container_already_exists>true</container_already_exists>
+                <account_name>devstoreaccount1</account_name>
+                <account_key>no-key</account_key>
+                <signature_delegation_url>http://127.0.0.1:8080/missing</signature_delegation_url>
+                <skip_access_check>true</skip_access_check>
+            </az_delegated_unavailable>
+            <!-- Fail closed: the proxy answers with a value that is not a signature. -->
+            <az_delegated_malformed>
+                <type>azure_blob_storage</type>
+                <storage_account_url>http://[::1]:10000/devstoreaccount1</storage_account_url>
+                <container_name>delegated</container_name>
+                <storage_prefix>malformed/</storage_prefix>
+                <container_already_exists>true</container_already_exists>
+                <account_name>devstoreaccount1</account_name>
+                <account_key>no-key</account_key>
+                <signature_delegation_url>http://127.0.0.1:8080/malformed</signature_delegation_url>
+                <skip_access_check>true</skip_access_check>
+            </az_delegated_malformed>
+        </disks>
+        <policies>
+            <az_delegated_tiered>
+                <volumes>
+                    <local>
+                        <disk>default</disk>
+                    </local>
+                    <remote>
+                        <disk>az_delegated</disk>
+                    </remote>
+                </volumes>
+            </az_delegated_tiered>
+            <az_delegated_wrong>
+                <volumes>
+                    <main>
+                        <disk>az_delegated_wrong</disk>
+                    </main>
+                </volumes>
+            </az_delegated_wrong>
+            <az_delegated_unavailable>
+                <volumes>
+                    <main>
+                        <disk>az_delegated_unavailable</disk>
+                    </main>
+                </volumes>
+            </az_delegated_unavailable>
+            <az_delegated_malformed>
+                <volumes>
+                    <main>
+                        <disk>az_delegated_malformed</disk>
+                    </main>
+                </volumes>
+            </az_delegated_malformed>
+        </policies>
+    </storage_configuration>
+</clickhouse>

@@ -3,6 +3,7 @@
 
 #if USE_AWS_S3
 #include <Common/HTTPHeaderFilter.h>
+#include <Common/typeid_cast.h>
 #include <Core/Settings.h>
 #include <Storages/checkAndGetLiteralArgument.h>
 #include <Storages/NamedCollectionsHelpers.h>
@@ -415,7 +416,15 @@ void S3StorageParsedArguments::fromDisk(const DiskPtr & disk, ASTs & args, Conte
     /// holds an `S3ObjectStorage`. See https://github.com/ClickHouse/ClickHouse/issues/89300.
     while (auto inner = object_storage->getUnderlying())
         object_storage = std::move(inner);
-    const auto & s3_object_storage = assert_cast<const S3ObjectStorage &>(*object_storage);
+    /// A disk with `soft_delete` reports type S3 but does not expose its S3 object storage.
+    const auto * s3_object_storage_ptr = typeid_cast<const S3ObjectStorage *>(object_storage.get());
+    if (!s3_object_storage_ptr)
+        throw Exception(
+            ErrorCodes::BAD_ARGUMENTS,
+            "Disk `{}` cannot be used as a table storage: its object storage is `{}`, but a plain S3 object storage is required",
+            disk->getName(),
+            object_storage->getName());
+    const auto & s3_object_storage = *s3_object_storage_ptr;
     s3_settings = std::make_unique<S3Settings>();
     *s3_settings = s3_object_storage.getS3Settings();
 

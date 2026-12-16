@@ -1,0 +1,15 @@
+<clickhouse>
+    <!-- The certificate paths are set from the start, but the files and the secure ports only appear later, through a config reload. -->
+    <openSSL replace="replace">
+        <server>
+            <certificateFile>/etc/clickhouse-server/late_certs/server.crt</certificateFile>
+            <privateKeyFile>/etc/clickhouse-server/late_certs/server.key</privateKeyFile>
+            <loadDefaultCAFile>false</loadDefaultCAFile>
+            <verificationMode>none</verificationMode>
+        </server>
+        <client>
+            <loadDefaultCAFile>true</loadDefaultCAFile>
+            <verificationMode>none</verificationMode>
+        </client>
+    </openSSL>
+</clickhouse>

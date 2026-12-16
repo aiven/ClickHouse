@@ -42,9 +42,12 @@ public:
         const ConstraintsDescription & constraints_,
         const String & comment,
         ContextPtr context_,
-        const MySQLSettings & mysql_settings_);
+        const MySQLSettings & mysql_settings_,
+        std::optional<String> named_collection_ = std::nullopt);
 
     std::string getName() const override { return "MySQL"; }
+
+    std::optional<String> getNamedCollection() const override { return named_collection_name; }
 
     bool isExternalDatabase() const override { return true; }
 
@@ -82,6 +85,9 @@ public:
 
         Addresses addresses; /// Failover replicas.
         String addresses_expr;
+
+        /// Aiven `055`.
+        std::optional<String> named_collection;
     };
 
     static Configuration getConfiguration(
@@ -100,7 +106,7 @@ public:
     /// the path inherited from the collection, unless the operator marked that path as not overridable.
     static mysqlxx::SSLParams getSSLParams(const NamedCollection & named_collection);
 
-    /// Peels the trailing `ssl_ca_pem = '...'`, `ssl_cert_pem = '...'` and `ssl_key_pem = '...'`
+    /// Peels the trailing `ssl_mode = '...'`, `ssl_ca_pem = '...'`, `ssl_cert_pem = '...'` and `ssl_key_pem = '...'`
     /// arguments off a positional argument list (the form without a named collection) and removes them
     /// from `arguments`, so that the caller sees only the positional arguments it knows about.
     /// A path (`ssl_ca`, `ssl_cert`, `ssl_key`) is rejected here: it is only accepted from a named
@@ -115,6 +121,7 @@ public:
         MultiEnum<MySQLDataTypesSupport> type_support);
 
 private:
+    std::optional<String> named_collection_name;
     friend class StorageMySQLSink;
 
     std::string remote_database_name;

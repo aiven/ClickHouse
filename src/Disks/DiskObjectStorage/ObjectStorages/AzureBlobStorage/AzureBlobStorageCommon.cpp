@@ -2,6 +2,9 @@
 
 #if USE_AZURE_BLOB_STORAGE
 
+#include <Disks/DiskObjectStorage/ObjectStorages/AzureBlobStorage/AzureDelegatedKeyPolicy.h>
+#include <Disks/IO/WriteBufferFromAzureDataLakeStorage.h>
+
 #include <azure/identity/managed_identity_credential.hpp>
 #include <azure/identity/workload_identity_credential.hpp>
 #include <azure/storage/blobs/blob_options.hpp>
@@ -97,7 +100,7 @@ namespace AzureBlobStorage
 
 static void validateStorageAccountUrl(const String & storage_account_url)
 {
-    const auto * storage_account_url_pattern_str = R"(http(()|s)://[a-z0-9-.:]+(()|/)[a-z0-9]*(()|/))";
+    const auto * storage_account_url_pattern_str = R"(http(()|s)://(\[[a-fA-F0-9:]+\]|[a-z0-9-.]+)(:\d+)?(()|/)[a-z0-9]*(()|/))";
     static const RE2 storage_account_url_pattern(storage_account_url_pattern_str);
 
     if (!re2::RE2::FullMatch(storage_account_url, storage_account_url_pattern))
@@ -229,6 +232,9 @@ String ConnectionParams::getConnectionURL() const
 
 std::unique_ptr<ServiceClient> ConnectionParams::createForService() const
 {
+    if (isSignatureDelegated())
+        throw Exception(ErrorCodes::LOGICAL_ERROR, "A service client cannot be created with signature delegation");
+
     try
     {
         return std::visit([this]<typename T>(const T & auth)
@@ -249,6 +255,16 @@ std::unique_ptr<ContainerClient> ConnectionParams::createForContainer() const
 {
     try
     {
+        /// Without a credential, so that the delegating policy is the only one that signs.
+        if (isSignatureDelegated())
+        {
+            BlobClientOptions options = client_options;
+            options.PerRetryPolicies.emplace_back(
+                std::make_unique<AzureDelegatedKeyPolicy>(endpoint.account_name, Poco::URI(signature_delegation_url)));
+            RawContainerClient raw_client{endpoint.getContainerEndpoint(), options};
+            return std::make_unique<ContainerClient>(std::move(raw_client), endpoint.prefix);
+        }
+
         if (!endpoint.sas_auth.empty())
         {
             RawContainerClient raw_client{endpoint.getContainerEndpoint(), client_options};
@@ -393,6 +409,27 @@ AuthMethod getAuthMethod(const Poco::Util::AbstractConfiguration & config, const
         return std::make_shared<Azure::Identity::WorkloadIdentityCredential>();
 
     return getManagedIdentityCredential();
+}
+
+String getSignatureDelegationUrl(
+    const Poco::Util::AbstractConfiguration & config, const String & config_prefix, const Endpoint & endpoint, const AuthMethod & auth_method)
+{
+    String url = config.getString(config_prefix + ".signature_delegation_url", "");
+    if (url.empty())
+        return url;
+
+    if (std::holds_alternative<ConnectionString>(auth_method) || !endpoint.sas_auth.empty())
+        throw Exception(ErrorCodes::BAD_ARGUMENTS,
+            "Setting `signature_delegation_url` cannot be used with a connection string or a SAS token");
+    if (endpoint.account_name.empty())
+        throw Exception(ErrorCodes::BAD_ARGUMENTS, "Setting `signature_delegation_url` requires `account_name`");
+    /// The container is neither created nor probed: only blob requests are delegated.
+    if (!endpoint.container_already_exists.value_or(false))
+        throw Exception(ErrorCodes::BAD_ARGUMENTS, "Setting `signature_delegation_url` requires `container_already_exists` to be true");
+    if (isAdlsGen2Endpoint(endpoint))
+        throw Exception(ErrorCodes::BAD_ARGUMENTS, "Setting `signature_delegation_url` is not supported for ADLS Gen2 endpoints");
+
+    return url;
 }
 
 BlobClientOptions getClientOptions(
@@ -597,6 +634,9 @@ Endpoint processEndpoint(const Poco::Util::AbstractConfiguration & config, const
     }
     else
         throw Exception(ErrorCodes::BAD_ARGUMENTS, "Expected either `storage_account_url` or `connection_string` or `endpoint` in config");
+
+    if (config.has(config_prefix + ".storage_prefix"))
+        prefix = config.getString(config_prefix + ".storage_prefix");
 
     if (!container_name.empty())
         validateContainerName(container_name);

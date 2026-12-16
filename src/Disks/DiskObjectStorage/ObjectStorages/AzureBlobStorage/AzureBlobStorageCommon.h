@@ -146,7 +146,10 @@ struct ConnectionParams
     Endpoint endpoint;
     AuthMethod auth_method;
     BlobClientOptions client_options;
+    /// When set, the container client signs its requests with `AzureDelegatedKeyPolicy` instead of `auth_method`.
+    String signature_delegation_url = {};
 
+    bool isSignatureDelegated() const { return !signature_delegation_url.empty(); }
     String getContainer() const { return endpoint.container_name; }
     String getConnectionURL() const;
 
@@ -165,6 +168,10 @@ BlobClientOptions getClientOptions(
     bool for_disk);
 
 AuthMethod getAuthMethod(const Poco::Util::AbstractConfiguration & config, const String & config_prefix);
+
+/// Returns `signature_delegation_url` of a disk, or an empty string, after checking that the disk can be used with it.
+String getSignatureDelegationUrl(
+    const Poco::Util::AbstractConfiguration & config, const String & config_prefix, const Endpoint & endpoint, const AuthMethod & auth_method);
 
 #endif
 
