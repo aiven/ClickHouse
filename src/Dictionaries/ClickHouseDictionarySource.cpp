@@ -50,7 +50,7 @@ namespace Setting
 
 namespace ServerSetting
 {
-    extern const ServerSettingsString aiven_dictionary_user;
+    extern const ServerSettingsString dictionary_user;
 }
 
 namespace
@@ -279,7 +279,7 @@ void registerDictionarySourceClickHouse(DictionarySourceFactory & factory)
                                  const std::string & default_database,
                                  bool created_from_ddl) -> DictionarySourcePtr
     {
-        const String dictionary_user = (global_context->getServerSettings())[ServerSetting::aiven_dictionary_user];
+        const String dictionary_user = (global_context->getServerSettings())[ServerSetting::dictionary_user];
         using Configuration = ClickHouseDictionarySource::Configuration;
         std::optional<Configuration> configuration;
 
@@ -380,14 +380,14 @@ void registerDictionarySourceClickHouse(DictionarySourceFactory & factory)
             /// We should set user info even for the case when the dictionary is loaded in-process (without TCP communication).
             if (dictionary_user != configuration->user)
                 throw Exception(ErrorCodes::BAD_ARGUMENTS,
-                    "User specified in query ({}) does not match the user specified by the setting aiven_dictionary_user ({})",
+                    "User specified in query ({}) does not match the user specified by the setting dictionary_user ({})",
                     configuration->user, dictionary_user);
 
             const auto & server_settings = global_context->getServerSettings();
-            const auto dictionary_user_str = server_settings[ServerSetting::aiven_dictionary_user].toString();
+            const auto dictionary_user_str = server_settings[ServerSetting::dictionary_user].toString();
             auto user_id = global_context->getAccessControl().find<User>(dictionary_user_str);
             if (!user_id.has_value())
-                throw Exception(ErrorCodes::BAD_ARGUMENTS, "User {} specified by setting aiven_dictionary_user not found", dictionary_user_str);
+                throw Exception(ErrorCodes::BAD_ARGUMENTS, "User {} specified by setting dictionary_user not found", dictionary_user_str);
 
             context = Context::createCopy(global_context);
             context->setUser(*user_id);
