@@ -56,7 +56,7 @@ namespace Setting
 
 namespace ServerSetting
 {
-    extern const ServerSettingsString aiven_cluster_database;
+    extern const ServerSettingsString cluster_database;
 }
 
 namespace ErrorCodes
@@ -120,10 +120,10 @@ BlockIO InterpreterDropQuery::executeSingleDropQuery(const ASTPtr & drop_query_p
     /// Force `ON CLUSTER` for principals that are not exempt, so a tenant's `DROP DATABASE` removes the
     /// database from every replica instead of leaving the cluster disagreeing about whether it exists.
     /// This is not a protection check: the privilege below selects who is *exempt* from the rewrite.
-    /// Gated on `aiven_cluster_database`, so an unconfigured server behaves exactly as upstream.
+    /// Gated on `cluster_database`, so an unconfigured server behaves exactly as upstream.
     auto query_context = getContext();
     auto is_drop_database = drop.database && !drop.table;
-    String cluster_database = query_context->getServerSettings()[ServerSetting::aiven_cluster_database];
+    String cluster_database = query_context->getServerSettings()[ServerSetting::cluster_database];
     bool forced_on_cluster = false;
     /// A host executing the distributed statement drops locally, also when it runs as the initiating user.
     if (is_drop_database

@@ -163,9 +163,9 @@ namespace Setting
 namespace ServerSetting
 {
     extern const ServerSettingsBool ignore_empty_sql_security_in_create_view_query;
-    extern const ServerSettingsString aiven_cluster_database;
-    extern const ServerSettingsString aiven_reserved_replicated_database_prefixes;
-    extern const ServerSettingsString aiven_user_with_indirect_database_creation;
+    extern const ServerSettingsString cluster_database;
+    extern const ServerSettingsString reserved_replicated_database_prefixes;
+    extern const ServerSettingsString user_with_indirect_database_creation;
     extern const ServerSettingsBool aiven_prohibit_tmp_table_creation;
 }
 
@@ -3541,9 +3541,9 @@ BlockIO InterpreterCreateQuery::createReplicatedDatabaseByClient()
 {
     auto & create = query_ptr->as<ASTCreateQuery &>();
     auto context = getContext();
-    String cluster_database = context->getServerSettings()[ServerSetting::aiven_cluster_database];
+    String cluster_database = context->getServerSettings()[ServerSetting::cluster_database];
     if (cluster_database.empty())
-        throw Exception(ErrorCodes::SETTING_CONSTRAINT_VIOLATION, "Setting aiven_cluster_database should be set.");
+        throw Exception(ErrorCodes::SETTING_CONSTRAINT_VIOLATION, "Setting cluster_database should be set.");
     auto reference_database = DatabaseCatalog::instance().getDatabase(cluster_database);
     auto * replicated_database = dynamic_cast<DatabaseReplicated *>(reference_database.get());
     if (!replicated_database)
@@ -3617,7 +3617,7 @@ void InterpreterCreateQuery::checkDatabaseNameAllowed()
         return;
     String db_name = create.getDatabase();
     auto context = getContext();
-    String prohibited_prefixes = context->getServerSettings()[ServerSetting::aiven_reserved_replicated_database_prefixes];
+    String prohibited_prefixes = context->getServerSettings()[ServerSetting::reserved_replicated_database_prefixes];
     if (prohibited_prefixes.empty())
         return;
     Tokens tokens(prohibited_prefixes.data(), prohibited_prefixes.data() + prohibited_prefixes.size());
@@ -3629,7 +3629,7 @@ void InterpreterCreateQuery::checkDatabaseNameAllowed()
         String prefix;
         if (!parseIdentifierOrStringLiteral(pos, expected, prefix))
             throw Exception(ErrorCodes::SETTING_CONSTRAINT_VIOLATION,
-                            "Cannot parse aiven_reserved_replicated_database_prefixes setting.");
+                            "Cannot parse reserved_replicated_database_prefixes setting.");
         if (db_name.starts_with(prefix))
             throw Exception(ErrorCodes::ACCESS_DENIED, "Database name cannot start with '{}'", prefix);
         return true;
@@ -3649,7 +3649,7 @@ BlockIO InterpreterCreateQuery::execute()
         checkDatabaseNameAllowed();
 
     auto context = getContext();
-    String user_with_indirect_db_creation = context->getServerSettings()[ServerSetting::aiven_user_with_indirect_database_creation];
+    String user_with_indirect_db_creation = context->getServerSettings()[ServerSetting::user_with_indirect_database_creation];
     if (is_create_database && !user_with_indirect_db_creation.empty()
         && context->getUserName() == user_with_indirect_db_creation && !internal)
     {
