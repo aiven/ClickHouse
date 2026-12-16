@@ -453,8 +453,8 @@ namespace ServerSetting
     extern const ServerSettingsUInt64 max_table_size_to_drop;
     extern const ServerSettingsUInt64 max_partition_size_to_drop;
     extern const ServerSettingsUInt64 max_part_num_to_warn;
-    extern const ServerSettingsUInt64 aiven_max_bytes_to_merge_override;
-    extern const ServerSettingsUInt64 aiven_max_bytes_to_mutate_override;
+    extern const ServerSettingsUInt64 max_bytes_to_merge_override;
+    extern const ServerSettingsUInt64 max_bytes_to_mutate_override;
     extern const ServerSettingsUInt64 max_table_num_to_throw;
     extern const ServerSettingsUInt64 max_view_num_to_throw;
     extern const ServerSettingsUInt64 max_dictionary_num_to_throw;
@@ -7873,8 +7873,8 @@ void Context::setApplicationType(ApplicationType type)
         shared->max_table_size_to_drop = shared->server_settings[ServerSetting::max_table_size_to_drop];
         shared->max_partition_size_to_drop = shared->server_settings[ServerSetting::max_partition_size_to_drop];
         shared->max_part_num_to_warn = shared->server_settings[ServerSetting::max_part_num_to_warn];
-        shared->max_bytes_to_merge_override = shared->server_settings[ServerSetting::aiven_max_bytes_to_merge_override];
-        shared->max_bytes_to_mutate_override = shared->server_settings[ServerSetting::aiven_max_bytes_to_mutate_override];
+        shared->max_bytes_to_merge_override = shared->server_settings[ServerSetting::max_bytes_to_merge_override];
+        shared->max_bytes_to_mutate_override = shared->server_settings[ServerSetting::max_bytes_to_mutate_override];
 #define INITIALIZE_ENTITY_LIMIT_WITH_WARNING(ename, EName, warn_default, warn_setting, warn_setting_name) \
     shared->max_##ename##_num_to_warn = shared->server_settings.get(warn_setting_name).safeGet<UInt64>();
         APPLY_FOR_CONTEXT_LIMITED_ENTITIES_WITH_WARNING(INITIALIZE_ENTITY_LIMIT_WITH_WARNING)
