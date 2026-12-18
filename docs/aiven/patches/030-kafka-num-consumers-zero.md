@@ -16,21 +16,22 @@ aiven_settings: []
 
 The patch lowers the minimum of the `Kafka` engine setting `kafka_num_consumers` from 1
 to 0. Aiven uses 0 to pause consumption of a Kafka integration table without dropping
-it, and without relying on SQL a tenant could undo. A table with zero consumers starts
-no consumer and never contacts the broker; everything else about the table is unchanged.
+it, and without relying on SQL a tenant could undo. A paused table starts no consumers
+or streaming tasks. Producing messages with `INSERT` is independent of consumption.
 
 ## Lineage {#lineage}
 
 | LTS | Commits | Outcome |
 |---|---|---|
-| 25.8 | `37b61f443b` | original; also guards `StorageKafka2` |
+| 25.3 | `51b4ef1de3e` | accepts zero consumers |
+| 25.8 | `37b61f443b`, `00c97bd77eb` | also guards `StorageKafka2` |
 | 26.3 | `patch-port(030)` `9eea1c9341a` | `still-needed`, clean cherry-pick |
-| 26.8 | `patch-port(030)` | `still-needed-and-applies`; one context conflict next to upstream's new upper bound |
+| 26.8 | `patch-port(030)` `f3189241c56`, `patch-fix(030)` | keep the upper bound; skip streaming tasks and reject direct reads at zero |
 
 ## Background (ClickHouse) {#background}
 
-A `Kafka` table is a stream, not storage. On startup it creates `kafka_num_consumers`
-librdkafka consumers in one consumer group; background tasks poll them and push blocks
+A `Kafka` table is a stream, not storage. It has `kafka_num_consumers` consumer
+slots in one consumer group; background tasks poll them and push blocks
 into the materialized views attached to the table. There are two engines behind
 `ENGINE = Kafka`: `StorageKafka` (offsets committed to Kafka) and `StorageKafka2`
 (offsets kept in Keeper, chosen when `kafka_keeper_path` is set). Both read the same
@@ -45,10 +46,10 @@ settings and validate them in `registerStorageKafka`.
 - `src/Storages/Kafka/StorageKafka.cpp` and `StorageKafka2.cpp`, `getMaxBlockSize` —
   the default block size is `max_insert_block_size / num_consumers`, used when a
   consumer's configuration is built.
-- `StorageKafka::startup` / `StorageKafka2::startup` create one consumer per slot in a
-  `for (i < num_consumers)` loop; with 0 slots nothing is created. On 26.8,
-  `StorageKafka2::threadFunc` returns early for a missing slot and a direct `SELECT`
-  fails with `QUERY_NOT_ALLOWED` ("No Kafka consumers available for direct read").
+- `StorageKafka` creates consumer slots and streaming tasks in its constructor.
+  `StorageKafka::startup` schedules the tasks and registers the table.
+- `StorageKafka2` creates streaming tasks in its constructor and consumer slots in
+  `StorageKafka2::startup`. Replica activation is independent of the slots.
 
 ## Problem {#problem}
 
@@ -59,15 +60,21 @@ the schema. The control plane needs a lever it owns that keeps the table and its
 in place: set the table's consumer count to zero, and back to the real count later.
 Upstream refuses that with `Number of consumers can not be lower than 1`.
 
+Accepting zero at creation was not sufficient. With the default
+`kafka_thread_per_consumer = 0`, `StorageKafka` still scheduled one shared task.
+With a materialized view attached, each retry built a pipeline without sources and
+raised `Cannot resize an empty Pipe`. This also affected 25.3, 25.8 and 26.3.
+Without a view, an enabled direct read could instead raise
+`Can't initialize pipeline with empty pipe`.
+
 ## Decisions {#decisions}
 
 ### Keep the setting name {#decision-keep-name}
 
-- **Chosen:** no new setting; the patch only widens the range of the upstream
-  `kafka_num_consumers`.
+- **Chosen:** use zero on the existing `kafka_num_consumers` setting.
 - **Rejected:** a separate `aiven_` pause switch. It would need its own plumbing in both
   engines and would not change stored DDL the control plane already writes.
-- **Rung:** edit to an upstream hot path (rung 5), but four lines. Config (rung 1)
+- **Rung:** edit to an upstream hot path (rung 5). Config (rung 1)
   cannot pause one table; this is a candidate for upstream (rung 2), since "0 means
   paused" is generic.
 
@@ -78,27 +85,32 @@ Guard the division in both `getMaxBlockSize` implementations by treating 0 as 1.
 consumers no consumer is built, so that division is not reached today; the guard keeps a
 later caller from dividing by zero.
 
+At zero, `StorageKafka` finishes metadata initialization but skips streaming tasks,
+consumer slots and the consumer cleanup thread. `StorageKafka2` creates one streaming
+task per slot, including none at zero, and keeps its Keeper activation task. It already
+requires `kafka_thread_per_consumer = 1` for more than one slot. Both engines reject
+direct reads before constructing a pipeline with no sources.
+
 ## Concept {#concept}
 
-A `Kafka` table's consumer count is its whole runtime footprint: the table, its views
-and its offsets live on while it is 0, so 0 is a clean "paused" state.
+Zero consumers means zero streaming tasks, even with a view attached. The table and
+its views remain available. Pausing does not advance offsets or change broker retention.
 
 ## Drift on this uplift {#drift-on-this-uplift}
 
 Conclusion: `still-needed-and-applies`
 
 - 26.8 added `MAX_KAFKA_NUM_CONSUMERS` right after the removed check; it stays.
-- `StorageKafka2` was reworked: slots are pre-sized and `threadFunc` skips empty ones,
-  so zero slots is a supported state rather than a lucky one.
+- `StorageKafka2` pre-sizes its slots. A missing consumer in a configured slot is
+  distinct from a paused table with no slots.
 
 ## Customer impact {#customer-impact}
 
 - `CREATE TABLE ... ENGINE = Kafka SETTINGS kafka_num_consumers = 0` succeeds instead of
   failing with `BAD_ARGUMENTS`. The table consumes nothing until its count is positive
   again.
-- A direct `SELECT` from a zero-consumer `StorageKafka2` table fails with
-  `QUERY_NOT_ALLOWED`.
-- Same as 26.3 otherwise. Upstream tests edited: none.
+- A direct `SELECT` from either paused engine fails with `QUERY_NOT_ALLOWED`.
+- Positive consumer counts retain their existing scheduling. Upstream tests edited: none.
 
 ```sql
 CREATE TABLE t (key UInt64) ENGINE = Kafka
@@ -115,18 +127,26 @@ grants nothing.
 
 ## Tests {#tests}
 
-- **Paths:** `tests/queries/0_stateless/aiven_030_kafka_num_consumers_zero.sql`
-- **Proves:** both engines accept 0 consumers, and a zero-consumer `StorageKafka2`
-  refuses a direct read instead of crashing. Without the patch both `CREATE`s fail with
-  `BAD_ARGUMENTS`.
-- **Run:** `./tests/clickhouse-test aiven_030_kafka_num_consumers_zero`
-- **Evidence:** PASS on the 26.8 lane build (debug, local arm64 and Buildkite amd_debug). On the parent the `CREATE`s fail with `Number of consumers can not be
-  lower than 1` (`BAD_ARGUMENTS`); shown on 26.3, not re-run on 26.8.
+- `tests/queries/0_stateless/aiven_030_kafka_num_consumers_zero.sql` checks creation
+  on both engines and the Keeper-backed direct read. Without the original patch both
+  `CREATE` statements fail with `BAD_ARGUMENTS`.
+- `tests/queries/0_stateless/aiven_030_kafka_paused_streaming.sql` checks both
+  threading modes with attached views, direct reads without views, and positive
+  controls with two consumers. `system.background_schedule_pool` includes delayed
+  tasks, so the test does not depend on the retry interval or a live broker.
+- **Run:** `./tests/clickhouse-test aiven_030_kafka`
+- **Evidence:** on a local 26.8 debug build before the fix, the paused tables had
+  one shared task and both read paths raised logical exceptions. After the fix,
+  the two stateless tests passed; the paused tables had no streaming tasks and
+  the positive controls had one and two. With a two-partition Kafka broker, offsets
+  stayed unchanged while paused and consumption resumed from the committed offsets.
+  This does not guarantee immediate consumer group reassignment.
 
 ## Rollback {#rollback}
 
-- **Revert:** safe, but a table stored with `kafka_num_consumers = 0` then fails to
-  attach. Set every such table back to a positive count before downgrading.
+- **Revert:** reverting only `patch-fix(030)` restores the empty-pipeline exceptions.
+  Before removing the entire patch, set every paused table back to a positive count
+  or it will fail to attach.
 - **Persistent state:** the value in stored DDL.
 - **Disable without rebuild:** none needed; the patch does nothing unless 0 is used.
 

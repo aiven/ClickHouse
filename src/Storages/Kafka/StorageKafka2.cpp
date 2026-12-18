@@ -206,8 +206,9 @@ StorageKafka2::StorageKafka2(
     storage_metadata.setVirtuals(StorageKafkaUtils::createVirtuals(getHandleKafkaErrorMode()));
     setInMemoryMetadata(storage_metadata);
 
-    auto task_count = thread_per_consumer ? num_consumers : 1;
-    for (size_t i = 0; i < task_count; ++i)
+    /// Multiple consumers require `kafka_thread_per_consumer` above, so each slot
+    /// has one streaming task. A paused replica still needs its Keeper activation task.
+    for (size_t i = 0; i < num_consumers; ++i)
     {
         auto task = getContext()->getMessageBrokerSchedulePool()->createTask(getStorageID(), log->name(), [this, i] { threadFunc(i); });
         task->deactivate();
