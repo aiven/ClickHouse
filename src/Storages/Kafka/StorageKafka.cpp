@@ -135,6 +135,9 @@ private:
         if (!DatabaseCatalog::instance().getDependentViews(kafka_storage.getStorageID()).empty())
             throw Exception(ErrorCodes::QUERY_NOT_ALLOWED, "Cannot read from StorageKafka with attached materialized views");
 
+        if (kafka_storage.num_consumers == 0)
+            throw Exception(ErrorCodes::QUERY_NOT_ALLOWED, "No Kafka consumers available for direct read");
+
         ProfileEvents::increment(ProfileEvents::KafkaDirectReads);
 
         /// Always use all consumers at once, otherwise SELECT may not read messages from all partitions.
@@ -211,6 +214,11 @@ StorageKafka::StorageKafka(
     storage_metadata.setComment(comment);
     storage_metadata.setVirtuals(StorageKafkaUtils::createVirtuals((*kafka_settings)[KafkaSetting::kafka_handle_error_mode]));
     setInMemoryMetadata(storage_metadata);
+
+    /// A paused table has no consumers to poll or clean up. Even a single shared task
+    /// would try to stream an empty `Pipe` to attached materialized views.
+    if (num_consumers == 0)
+        return;
 
     auto task_count = thread_per_consumer ? num_consumers : 1;
     for (size_t i = 0; i < task_count; ++i)
