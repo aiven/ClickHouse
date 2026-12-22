@@ -1,10 +1,5 @@
 #include <Dictionaries/MySQLDictionarySource.h>
 
-
-#if USE_MYSQL
-#    include <mysqlxx/PoolFactory.h>
-#endif
-
 #include <Poco/Util/AbstractConfiguration.h>
 #include <Dictionaries/DictionarySourceFactory.h>
 #include <Dictionaries/DictionaryStructure.h>
@@ -72,7 +67,7 @@ static const ValidateKeysMultiset<ExternalDatabaseEqualKeysSet> dictionary_allow
 /// it may not name files for the server to open: the server reads them with its own privileges, and a
 /// user who cannot read a certificate and key must not be able to authenticate with them. The
 /// contents can be passed in `ssl_ca_pem`, `ssl_cert_pem` and `ssl_key_pem` instead.
-/// Dictionaries defined in server configuration files are written by an operator and keep using paths.
+/// A named collection defined in the server configuration can still provide paths.
 static void checkNoSSLPaths(const Poco::Util::AbstractConfiguration & config, const std::string & prefix)
 {
     static const std::initializer_list<std::pair<std::string_view, std::string_view>> keys
@@ -87,26 +82,6 @@ static void checkNoSSLPaths(const Poco::Util::AbstractConfiguration & config, co
                 "Pass the contents of the file in `{}` instead",
                 key, contents_key);
     }
-}
-
-/// `enable_local_infile` sets `MYSQL_OPT_LOCAL_INFILE`, which lets the MySQL endpoint ask the client
-/// for the contents of a file of its choosing, read with the server's own privileges: the option is
-/// off by default because it is insecure (`mysqlxx/Connection.h`). Same reasoning as above.
-/// `fallback_prefix` is the parent prefix a `<replica>` inherits the value from, resolved in the same
-/// order as `Pool::Pool`, so what is checked is the value the connection will actually use.
-static void checkNoLocalInfile(
-    const Poco::Util::AbstractConfiguration & config,
-    const std::string & prefix,
-    const std::string & fallback_prefix = {})
-{
-    const bool inherited
-        = !fallback_prefix.empty() && config.getBool(fallback_prefix + ".enable_local_infile", false);
-
-    if (config.getBool(prefix + ".enable_local_infile", inherited))
-        throw Exception(
-            ErrorCodes::BAD_ARGUMENTS,
-            "`enable_local_infile` cannot be enabled in a dictionary created with a DDL query. "
-            "It is only accepted in a dictionary defined in a server configuration file");
 }
 #endif
 
@@ -128,119 +103,70 @@ void registerDictionarySourceMysql(DictionarySourceFactory & factory)
             false,
             config.getBool(config_prefix + ".mysql.fail_on_connection_loss", false) ? 1 : default_num_tries_on_connection_loss);
 
-        auto settings_config_prefix = config_prefix + ".mysql";
-        std::shared_ptr<mysqlxx::PoolWithFailover> pool;
-        MySQLSettings mysql_settings;
-
-        /// Every key here comes from the `CREATE DICTIONARY` query, including the keys that override a
-        /// named collection, so this covers both of the branches below.
+        const auto settings_config_prefix = config_prefix + ".mysql";
         if (created_from_ddl)
             checkNoSSLPaths(config, settings_config_prefix);
 
-        std::optional<MySQLDictionarySource::Configuration> dictionary_configuration;
+        /// Aiven `036`: require a named collection, as for `PostgreSQL` dictionaries.
         auto named_collection = created_from_ddl ? tryGetNamedCollectionWithOverrides(config, settings_config_prefix, global_context) : nullptr;
-        if (named_collection)
+        if (!named_collection)
+            throw Exception(ErrorCodes::UNSUPPORTED_METHOD, "MySQL dictionary source configuration must use a named collection");
+
+        MySQLSettings mysql_settings;
+        auto allowed_arguments{dictionary_allowed_keys};
+        for (const auto & name : mysql_settings.getAllRegisteredNames())
+            allowed_arguments.insert(name);
+        validateNamedCollection<ValidateKeysMultiset<ExternalDatabaseEqualKeysSet>>(*named_collection, {}, allowed_arguments);
+
+        const auto & settings = global_context->getSettingsRef();
+        StorageMySQL::Configuration::Addresses addresses;
+        const auto addresses_expr = named_collection->getOrDefault<String>("addresses_expr", "");
+        if (addresses_expr.empty())
         {
-            auto allowed_arguments{dictionary_allowed_keys};
-            auto setting_names = mysql_settings.getAllRegisteredNames();
-            for (const auto & name : setting_names)
-                allowed_arguments.insert(name);
-            validateNamedCollection<ValidateKeysMultiset<ExternalDatabaseEqualKeysSet>>(*named_collection, {}, allowed_arguments);
-
-            StorageMySQL::Configuration::Addresses addresses;
-            const auto addresses_expr = named_collection->getOrDefault<String>("addresses_expr", "");
-            if (addresses_expr.empty())
-            {
-                const auto host = named_collection->getAnyOrDefault<String>({"host", "hostname"}, "");
-                const auto port = static_cast<UInt16>(named_collection->get<UInt64>("port"));
-                addresses = {std::make_pair(host, port)};
-            }
-            else
-            {
-                size_t max_addresses = global_context->getSettingsRef()[Setting::glob_expansion_max_elements];
-                addresses = parseRemoteDescriptionForExternalDatabase(addresses_expr, max_addresses, 3306);
-            }
-
-            for (auto & address : addresses)
-                global_context->getRemoteHostFilter().checkHostAndPort(address.first, toString(address.second));
-
-            dictionary_configuration.emplace(MySQLDictionarySource::Configuration{
-                .db = named_collection->getAnyOrDefault<String>({"database", "db"}, ""),
-                .table = named_collection->getOrDefault<String>("table", ""),
-                .query = named_collection->getOrDefault<String>("query", ""),
-                .where = named_collection->getOrDefault<String>("where", ""),
-                .invalidate_query = named_collection->getOrDefault<String>("invalidate_query", ""),
-                .update_field = named_collection->getOrDefault<String>("update_field", ""),
-                .update_lag = named_collection->getOrDefault<UInt64>("update_lag", 1),
-                .bg_reconnect = named_collection->getOrDefault<bool>("background_reconnect", false),
-            });
-
-            const auto & settings = global_context->getSettingsRef();
-            if (!mysql_settings[MySQLSetting::connect_timeout].changed)
-                mysql_settings[MySQLSetting::connect_timeout] = settings[Setting::external_storage_connect_timeout_sec];
-            if (!mysql_settings[MySQLSetting::read_write_timeout].changed)
-                mysql_settings[MySQLSetting::read_write_timeout] = settings[Setting::external_storage_rw_timeout_sec];
-
-            mysql_settings.loadFromNamedCollection(*named_collection);
-
-            pool = std::make_shared<mysqlxx::PoolWithFailover>(
-                createMySQLPoolWithFailover(
-                    dictionary_configuration->db,
-                    addresses,
-                    named_collection->getAnyOrDefault<String>({"user", "username"}, ""),
-                    named_collection->getOrDefault<String>("password", ""),
-                    StorageMySQL::getSSLParams(*named_collection),
-                    mysql_settings));
+            const auto host = named_collection->getAnyOrDefault<String>({"host", "hostname"}, "");
+            const auto port = static_cast<UInt16>(named_collection->get<UInt64>("port"));
+            addresses = {std::make_pair(host, port)};
         }
         else
         {
-            dictionary_configuration.emplace(MySQLDictionarySource::Configuration{
-                .db = config.getString(settings_config_prefix + ".db", ""),
-                .table = config.getString(settings_config_prefix + ".table", ""),
-                .query = config.getString(settings_config_prefix + ".query", ""),
-                .where = config.getString(settings_config_prefix + ".where", ""),
-                .invalidate_query = config.getString(settings_config_prefix + ".invalidate_query", ""),
-                .update_field = config.getString(settings_config_prefix + ".update_field", ""),
-                .update_lag = config.getUInt64(settings_config_prefix + ".update_lag", 1),
-                .bg_reconnect = config.getBool(settings_config_prefix + ".background_reconnect", false),
-            });
-
-            if (created_from_ddl)
-            {
-                if (config.has(settings_config_prefix + ".replica"))
-                {
-                    Poco::Util::AbstractConfiguration::Keys replica_keys;
-                    config.keys(settings_config_prefix, replica_keys);
-                    for (const auto & replica_key : replica_keys)
-                    {
-                        if (replica_key.starts_with("replica"))
-                        {
-                            const auto replica_prefix = settings_config_prefix + "." + replica_key;
-                            checkNoSSLPaths(config, replica_prefix);
-                            checkNoLocalInfile(config, replica_prefix, settings_config_prefix);
-                            global_context->getRemoteHostFilter().checkHostAndPort(
-                                config.getString(replica_prefix + ".host"),
-                                toString(config.getInt(replica_prefix + ".port", 3306)));
-                        }
-                    }
-                }
-                else
-                {
-                    checkNoLocalInfile(config, settings_config_prefix);
-                    global_context->getRemoteHostFilter().checkHostAndPort(
-                        config.getString(settings_config_prefix + ".host"),
-                        toString(config.getInt(settings_config_prefix + ".port", 3306)));
-                }
-            }
-
-            pool = std::make_shared<mysqlxx::PoolWithFailover>(
-                mysqlxx::PoolFactory::instance().get(config, settings_config_prefix));
+            size_t max_addresses = settings[Setting::glob_expansion_max_elements];
+            addresses = parseRemoteDescriptionForExternalDatabase(addresses_expr, max_addresses, 3306);
         }
 
-        if (dictionary_configuration->query.empty() && dictionary_configuration->table.empty())
+        for (const auto & address : addresses)
+            global_context->getRemoteHostFilter().checkHostAndPort(address.first, toString(address.second));
+
+        MySQLDictionarySource::Configuration dictionary_configuration{
+            .db = named_collection->getAnyOrDefault<String>({"database", "db"}, ""),
+            .table = named_collection->getOrDefault<String>("table", ""),
+            .query = named_collection->getOrDefault<String>("query", ""),
+            .where = named_collection->getOrDefault<String>("where", ""),
+            .invalidate_query = named_collection->getOrDefault<String>("invalidate_query", ""),
+            .update_field = named_collection->getOrDefault<String>("update_field", ""),
+            .update_lag = named_collection->getOrDefault<UInt64>("update_lag", 1),
+            .bg_reconnect = named_collection->getOrDefault<bool>("background_reconnect", false),
+        };
+        if (dictionary_configuration.query.empty() && dictionary_configuration.table.empty())
             throw Exception(ErrorCodes::UNSUPPORTED_METHOD, "MySQL dictionary source configuration must contain table or query field");
 
-        return std::make_unique<MySQLDictionarySource>(dict_struct, *dictionary_configuration, std::move(pool), sample_block, mysql_input_stream_settings);
+        if (!mysql_settings[MySQLSetting::connect_timeout].changed)
+            mysql_settings[MySQLSetting::connect_timeout] = settings[Setting::external_storage_connect_timeout_sec];
+        if (!mysql_settings[MySQLSetting::read_write_timeout].changed)
+            mysql_settings[MySQLSetting::read_write_timeout] = settings[Setting::external_storage_rw_timeout_sec];
+
+        mysql_settings.loadFromNamedCollection(*named_collection);
+
+        auto pool = std::make_shared<mysqlxx::PoolWithFailover>(
+            createMySQLPoolWithFailover(
+                dictionary_configuration.db,
+                addresses,
+                named_collection->getAnyOrDefault<String>({"user", "username"}, ""),
+                named_collection->getOrDefault<String>("password", ""),
+                StorageMySQL::getSSLParams(*named_collection),
+                mysql_settings));
+
+        return std::make_unique<MySQLDictionarySource>(
+            dict_struct, dictionary_configuration, std::move(pool), sample_block, mysql_input_stream_settings);
 #else
         throw Exception(ErrorCodes::SUPPORT_IS_DISABLED,
             "Dictionary source of type `mysql` is disabled because ClickHouse was built without mysql support.");

@@ -1,8 +1,8 @@
 ---
-description: 'Dossier for the Aiven patch that makes PostgreSQL dictionaries use named collections only, parsed like the PostgreSQL table engine'
-sidebarTitle: '036: PostgreSQL dictionaries via named collections'
+description: 'Require named collections for PostgreSQL and MySQL dictionaries and reuse the PostgreSQL table engine parser'
+sidebarTitle: '036: PostgreSQL and MySQL dictionary sources'
 slug: '/aiven/patches/036-postgresql-dictionary-named-collection'
-title: 'Patch 036: PostgreSQL dictionary source via named collections'
+title: 'Patch 036: PostgreSQL and MySQL dictionary sources via named collections'
 doc_type: 'reference'
 aiven_identity: '036'
 aiven_absorbs: []
@@ -10,14 +10,13 @@ aiven_changelog_category: 'Backward Incompatible Change'
 aiven_settings: []
 ---
 
-# Patch 036 — PostgreSQL dictionary source via named collections {#patch-036-postgresql-dictionary-named-collection}
+# Patch 036 — PostgreSQL and MySQL dictionary sources via named collections {#patch-036-postgresql-dictionary-named-collection}
 
 ## Summary {#summary}
 
-A `PostgreSQL` dictionary source must name a named collection, and the collection is read by the
-same code as the `PostgreSQL` table engine. Aiven's control plane provisions PostgreSQL
-integrations as named collections; with this patch one collection serves tables and dictionaries
-alike, and users cannot point a dictionary at an arbitrary host with inline arguments.
+`PostgreSQL` and `MySQL` dictionary sources must use named collections. Aiven provisions both
+integrations as named collections. The `PostgreSQL` source also shares the table engine's
+parser; the `MySQL` source keeps its own parser.
 
 ## Lineage {#lineage}
 
@@ -25,7 +24,7 @@ alike, and users cannot point a dictionary at an arbitrary host with inline argu
 |---|---|---|
 | 25.8 | `d293fbe109d` (Tilman Moeller, Joe Lynch) | original |
 | 26.3 | `patch-port(036)` `f94d5997660` | port |
-| 26.8 | `patch-port(036)` | `still-needed-but-rewrite`: upstream gained TLS here; the enforcement and the shared parser remain |
+| 26.8 | `patch-port(036)` and `patch-fix(036)` | `still-needed-but-rewrite`: restore the `MySQL` rule previously carried in `021` alongside the `PostgreSQL` rule |
 
 ## Background (ClickHouse) {#background}
 
@@ -63,6 +62,9 @@ hosts), `hostname`/`username` aliases, `on_conflict` and the engine settings.
   collection, parse it, check every address against `remote_url_allow_hosts`, build the pool.
 - `StoragePostgreSQL::processNamedCollectionResult` takes `additional_optional_arguments`.
 - Removed: the dictionary's key list and `validateConfigKeys`.
+- `registerDictionarySourceMysql`: keep `checkNoSSLPaths` for DDL overrides and require a
+  collection before constructing a connection pool. Remove the direct configuration and
+  replica paths. Keep the collection's key validation, address checks and TLS handling.
 
 ## Concept {#concept}
 
@@ -84,6 +86,10 @@ Conclusion: `still-needed-but-rewrite`
   so that `postgresql_connection_pool_ssl_mode` and `_ssl_root_cert` still apply. `021`'s
   `test_postgres_dictionary` created inline dictionaries; it now uses named collections, with the
   same three cases.
+- On 26.3, `021` also required named collections for `MySQL` dictionaries. Its 26.8 rewrite
+  left that rule to `036`, whose initial port covered only `PostgreSQL`. Upstream 26.8.68.13
+  still accepts inline sources: `dictionaries_external_source_queries_select_only` restricts
+  the SQL a dictionary runs, not where its connection details come from.
 
 ## Customer impact {#customer-impact}
 
@@ -91,6 +97,10 @@ Conclusion: `still-needed-but-rewrite`
 - Breaking: dictionaries with inline connection arguments or from server configuration files fail
   to load with `UNSUPPORTED_METHOD` "PostgreSQL dictionary source configuration must use a named
   collection". Same as on 25.8 and 26.3.
+- For `MySQL`, use `SOURCE(MYSQL(NAME nc))` in `CREATE DICTIONARY`. The collection itself may
+  be defined in the server configuration. An inline source or a dictionary defined directly
+  in the server configuration fails to load with `UNSUPPORTED_METHOD` and
+  `MySQL dictionary source configuration must use a named collection`, as on 26.3.
 - The embedded documentation of the source still shows the upstream forms.
 - Upstream integration tests with XML-configured PostgreSQL dictionaries fail by design; the
   fork's lanes run only `aiven_*` suites.
@@ -112,11 +122,18 @@ collection; no new exposure.
 
 - **Paths:** `tests/integration/test_aiven_postgres_dict_named_collection/`; `test_postgres_dictionary`
   in `tests/integration/test_aiven_external_db_ssl/` (TLS through a named collection)
+- **MySQL:** `test_mysql_dictionary_requires_named_collection` in `test_aiven_external_db_ssl`
+  checks the exact rejection reason for inline DDL and a configuration-file dictionary.
+  `test_mysql_dictionary` reads the same table via `mysql_managed` and checks TLS failures
+  through `mysql_ssl` for an untrusted CA, wrong host name, disabled TLS and invalid mode.
 - **Proves:** a dictionary from a server configuration file and one with inline arguments are
   refused with the message above; one collection with `addresses_expr` and `on_conflict` serves a
   `PostgreSQL` table and a dictionary that returns the rows.
-- **Run:** `python -m ci.praktika run "integration" --test test_aiven_postgres_dict_named_collection`
-- **Evidence:** needs Docker, runs on Buildkite. By hand on a local arm64 debug build without a
+- **Run:** `python -m ci.praktika run "integration" --test test_aiven_external_db_ssl test_aiven_postgres_dict_named_collection`
+- **MySQL evidence (2026-12-22):** on the unpatched local 26.8 debug binary, `SYSTEM RELOAD DICTIONARY`
+  succeeded for the inline source. After relinking with the rebuilt `MySQLDictionarySource`
+  object, both suites passed (23 tests), including both rejections and the managed read.
+- **PostgreSQL evidence:** by hand on a local arm64 debug build without a
   PostgreSQL server (2026-12-01): parent build — inline source tries to connect (code 614), the
   shared collection is refused (36, `BAD_ARGUMENTS`); patched — inline refused (1,
   `UNSUPPORTED_METHOD`), the collection gets to the connection attempt (614). Upstream
@@ -131,5 +148,5 @@ collection; no new exposure.
 
 ## Retirement {#retirement}
 
-Upstream sharing the parser (offer that part), and the platform enforcing named collections some
-other way (e.g. access control on dictionary sources).
+Retire the collection checks only when both sources require named collections by another
+mechanism. The shared `PostgreSQL` parser can be upstreamed independently.
