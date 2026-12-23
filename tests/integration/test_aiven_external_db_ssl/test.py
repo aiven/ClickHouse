@@ -163,8 +163,8 @@ def _configure_mysql_require_tls():
         cur.execute("ALTER INSTANCE RELOAD TLS")
         cur.execute("CREATE DATABASE IF NOT EXISTS clickhouse")
         cur.execute("DROP TABLE IF EXISTS clickhouse.ssl_probe")
-        cur.execute("CREATE TABLE clickhouse.ssl_probe (id INT)")
-        cur.execute(f"INSERT INTO clickhouse.ssl_probe VALUES ({PROBE_VALUE})")
+        cur.execute("CREATE TABLE clickhouse.ssl_probe (id INT, value INT)")
+        cur.execute("INSERT INTO clickhouse.ssl_probe VALUES (%s, %s)", (PROBE_VALUE, PROBE_VALUE))
         conn.commit()
         cur.close()
     finally:
@@ -415,18 +415,16 @@ def test_mysql_dictionary(started_cluster):
     ca = _ca_pem()
     ip = started_cluster.mysql8_ip
 
-    def source(host, tls):
-        return (
-            f"MYSQL(host '{host}' port 3306 user '{mysql_user}' password '{mysql_pass}' db 'clickhouse' "
-            f"query 'SELECT id, id AS value FROM clickhouse.ssl_probe' {tls})"
-        )
-
-    _create_dictionary("mysql_dict", source("mysql80", f"ssl_mode 'verify-full' ssl_ca_pem '{ca}'"))
-    _create_dictionary("mysql_dict_by_ip", source(ip, f"ssl_mode 'verify-full' ssl_ca_pem '{ca}'"))
-    _create_dictionary("mysql_dict_disable", source("mysql80", f"ssl_mode 'disable' ssl_ca_pem '{ca}'"))
-    _create_dictionary("mysql_dict_bad_mode", source("mysql80", "ssl_mode 'verify_full'"))
+    _create_dictionary("mysql_dict", "MYSQL(NAME mysql_managed)")
+    _create_dictionary("mysql_dict_no_ca", "MYSQL(NAME mysql_ssl ssl_mode 'verify-full')")
+    _create_dictionary("mysql_dict_by_ip", f"MYSQL(NAME mysql_ssl host '{ip}' ssl_mode 'verify-full' ssl_ca_pem '{ca}')")
+    _create_dictionary("mysql_dict_disable", f"MYSQL(NAME mysql_ssl ssl_mode 'disable' ssl_ca_pem '{ca}')")
+    _create_dictionary("mysql_dict_bad_mode", "MYSQL(NAME mysql_ssl ssl_mode 'verify_full')")
     try:
         assert node.query(_dict_get("mysql_dict")).strip() == str(PROBE_VALUE)
+
+        err = node.query_and_get_error(_dict_get("mysql_dict_no_ca"))
+        assert "TLS/SSL error" in err and "Hostname verification failed" not in err, err
 
         # The certificate is issued for `mysql80`, not for the address.
         err = node.query_and_get_error(_dict_get("mysql_dict_by_ip"))
@@ -438,15 +436,24 @@ def test_mysql_dictionary(started_cluster):
         err = node.query_and_get_error(_dict_get("mysql_dict_bad_mode"))
         assert "Possible values: 'disable', 'prefer', 'verify-full'" in err, err
     finally:
-        for name in ("mysql_dict", "mysql_dict_by_ip", "mysql_dict_disable", "mysql_dict_bad_mode"):
+        for name in ("mysql_dict", "mysql_dict_no_ca", "mysql_dict_by_ip", "mysql_dict_disable", "mysql_dict_bad_mode"):
             node.query(f"DROP DICTIONARY {name}")
 
 
-def test_mysql_dictionary_from_config(started_cluster):
-    assert node.query(_dict_get("mysql_config_verify_full")).strip() == str(PROBE_VALUE)
-
-    err = node.query_and_get_error(_dict_get("mysql_config_verify_full_no_ca"))
-    assert "TLS/SSL error" in err and "Hostname verification failed" not in err, err
+def test_mysql_dictionary_requires_named_collection(started_cluster):
+    # Use the same working endpoint as `mysql_managed`. A connection error is not a policy rejection.
+    _create_dictionary(
+        "mysql_inline",
+        f"MYSQL(host 'mysql80' port 3306 user '{mysql_user}' password '{mysql_pass}' db 'clickhouse' "
+        f"table 'ssl_probe' ssl_mode 'verify-full' ssl_ca_pem '{_ca_pem()}')",
+    )
+    try:
+        for name in ("mysql_inline", "mysql_config_verify_full"):
+            err = node.query_and_get_error(f"SYSTEM RELOAD DICTIONARY {name}")
+            assert "UNSUPPORTED_METHOD" in err, err
+            assert "MySQL dictionary source configuration must use a named collection" in err, err
+    finally:
+        node.query("DROP DICTIONARY mysql_inline")
 
 
 def test_mysql_database_engine(started_cluster):
