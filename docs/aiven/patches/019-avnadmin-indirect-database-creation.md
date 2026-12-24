@@ -18,6 +18,7 @@ doc_type: 'reference'
 | 26.3 | `patch-port(019)` at `15b469ab133`, `patch-port(020)` at `dac0dbf66a6`, `patch-port(019)` (`query_id`) at `45d490db20f`, `patch-port(072)` at `255dcd86352` on `v26.3.32.14-lts-aiven` | ported as four commits; `072` waits for the distributed `CREATE` and forwards its errors |
 | 26.8.2.7 | `patch-port(019)` at `70d4aef6aca` | `still-needed-but-rewrite`, one commit absorbing `020`, without `072` |
 | 26.8.34.13 | `patch-port(019):` | one commit, absorbing `020` and `072` |
+| 26.8.34.13 | `patch-fix(019)` for `IF NOT EXISTS` | restores the 26.3 result when another replica has the database or a concurrent statement creates it first |
 
 Note for future archaeology: the 25.8 and later commits were re-authored rather
 than cherry-picked, so they carry no trailer pointing back to `0777d9ce369`.
@@ -246,8 +247,12 @@ database on every host, and the function holds four rules for it.
   and in the `GRANT` shortcut when an admin issues it directly.
 - **The composed `CREATE` has no `IF NOT EXISTS`,** and its context sets
   `create_if_not_exists` to `false`, because settings travel to every host with
-  the DDL entry. A database created between the lookup and the entry fails the
-  statement, and no grant follows.
+  the DDL entry. A database that another replica already has, or that is created
+  between the lookup and the entry, fails the composed statement with
+  `DATABASE_ALREADY_EXISTS`, and no grant follows. If the caller asked for
+  `IF NOT EXISTS`, that error means the request is satisfied, so the function
+  returns without the grant instead of raising. Clients that run the same
+  `CREATE DATABASE IF NOT EXISTS` at the same time therefore all succeed.
 - **The statement waits for every host** (`072`). The context sets
   `distributed_ddl_output_mode` to `throw`, and the returned pipeline is drained
   with `CompletedPipelineExecutor` before the `GRANT` runs, so the first host
@@ -413,8 +418,9 @@ created through SQL." for another engine, `UNSUPPORTED_PARAMETER` for engine
 arguments, for engine `SETTINGS`, and for an explicit `ON CLUSTER`, and
 `ACCESS_DENIED` "Database name cannot start with '…'" for a reserved prefix.
 A predefined name is refused with `ACCESS_DENIED`, an existing name with
-`DATABASE_ALREADY_EXISTS` (or nothing, under `IF NOT EXISTS`), and a failure on
-any host is returned as that host's error. The statement returns once every
+`DATABASE_ALREADY_EXISTS` (or nothing, under `IF NOT EXISTS`), also when only
+another replica has it, and any other failure on a host is returned as that
+host's error. The statement returns once every
 host has created the database.
 On the `DROP` side, `DETACH DATABASE` is refused with `ACCESS_DENIED` "Database
 detach is not allowed.", and naming a cluster other than `cluster_database` is
@@ -528,6 +534,11 @@ through a granted privilege. That is what `test_f_non_escalation` pins.
   `test_e5` (timeout) and `test_k4` (server abort) fail; with the change the
   module passes 39 of 39, and the stateless `aiven_` and `GRANT` tests fail only
   where they fail on the parent commit, for local configuration.
+- **Added with the `IF NOT EXISTS` fix**, on two replicas of one cluster.
+  1. `test_j4_database_existing_on_another_replica`: `IF NOT EXISTS` and
+     `create_if_not_exists` succeed, the plain form fails, and nothing is granted.
+  2. `test_j5_concurrent_create_if_not_exists`: both statements succeed, the
+     database is on both replicas, and one of the callers holds the grant.
 - **Still owed.** The `query_id` fix arrived on 26.3 with a `gtest`. Prefer
   provoking the collision through SQL, per the repository's preference for
   functional tests, and keep the `gtest` only if it cannot be reached that way.
