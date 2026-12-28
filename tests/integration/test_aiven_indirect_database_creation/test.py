@@ -16,6 +16,9 @@ Two single-node-with-Keeper instances:
                   no-op when `cluster_database` is empty, and that an explicitly
                   written `ON CLUSTER` still requires the `CLUSTER` privilege.
 
+`node_pair_1` and `node_pair_2` are two replicas of one cluster with the feature configured,
+for the cases where the replicas disagree about which databases exist.
+
 Case map (see docs/aiven/patches/019-avnadmin-indirect-database-creation.md):
   A   test_a_indirect_create_happy_path
   B   test_b_normal_user_denied
@@ -34,6 +37,8 @@ Case map (see docs/aiven/patches/019-avnadmin-indirect-database-creation.md):
   J   test_j_if_not_exists_on_existing_database
   J2  test_j2_predefined_database_refused
   J3  test_j3_attach_of_detached_database
+  J4  test_j4_database_existing_on_another_replica
+  J5  test_j5_concurrent_create_if_not_exists
   K   test_k_grant_shortcut_refuses_on_cluster
   K2  test_k2_grant_shortcut_formats_as_itself
   K3  test_k3_grant_shortcut_refuses_replace_option
@@ -44,6 +49,8 @@ Case map (see docs/aiven/patches/019-avnadmin-indirect-database-creation.md):
   R2  test_r2_default_off_drop
   P   test_p_protected_caller            (last: it marks avnadmin PROTECTED)
 """
+
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -74,6 +81,20 @@ node_initial = cluster.add_instance(
     macros={"shard": "the_shard", "replica": "r3"},
 )
 
+node_pair_1 = cluster.add_instance(
+    "node_pair_1",
+    main_configs=["configs/indirect_db.xml"],
+    with_zookeeper=True,
+    macros={"shard": "the_shard", "replica": "r4"},
+)
+
+node_pair_2 = cluster.add_instance(
+    "node_pair_2",
+    main_configs=["configs/indirect_db.xml"],
+    with_zookeeper=True,
+    macros={"shard": "the_shard", "replica": "r5"},
+)
+
 
 @pytest.fixture(scope="module")
 def start_cluster():
@@ -94,6 +115,13 @@ def start_cluster():
             "CREATE DATABASE cluster_db ENGINE = "
             "Replicated('/clickhouse/databases/cluster_db_initial', '{shard}', '{replica}')"
         )
+        for node in (node_pair_1, node_pair_2):
+            node.query(
+                "CREATE DATABASE cluster_db ENGINE = "
+                "Replicated('/clickhouse/databases/cluster_db_pair', '{shard}', '{replica}') "
+                "SETTINGS collection_name='cluster_secret'"
+            )
+            node.query("CREATE USER avnadmin IDENTIFIED WITH no_password")
 
         yield cluster
     finally:
@@ -411,8 +439,8 @@ def test_i_database_name_injection(start_cluster, db_name):
         node_cfg.query(f"DROP DATABASE IF EXISTS {db_name}")
 
 
-def _grants_on(user, database):
-    return node_cfg.query(
+def _grants_on(user, database, node=node_cfg):
+    return node.query(
         f"SELECT count() FROM system.grants WHERE user_name = '{user}' AND database = '{database}'"
     ).strip()
 
@@ -466,6 +494,53 @@ def test_j3_attach_of_detached_database(start_cluster):
         node_cfg.query("SELECT engine FROM system.databases WHERE name = 'j3_db'").strip()
         == "Atomic"
     )
+
+
+@pytest.mark.parametrize(
+    "db_name, clause, settings",
+    [
+        ("j4_clause", "IF NOT EXISTS ", {}),
+        ("j4_setting", "", {"create_if_not_exists": 1}),
+        ("j4_plain", "", {}),
+    ],
+)
+def test_j4_database_existing_on_another_replica(start_cluster, db_name, clause, settings):
+    # The initiator does not have the database, so only the other host reports the conflict.
+    # That satisfies `IF NOT EXISTS` and fails the plain form. Neither is followed by a grant.
+    node_pair_2.query(f"CREATE DATABASE {db_name} ENGINE = Atomic")
+    query = f"CREATE DATABASE {clause}{db_name}"
+    if clause or settings:
+        node_pair_1.query(query, user="avnadmin", settings=settings)
+    else:
+        err = node_pair_1.query_and_get_error(query, user="avnadmin")
+        assert "DATABASE_ALREADY_EXISTS" in err, err
+
+    for node in (node_pair_1, node_pair_2):
+        assert _grants_on("avnadmin", db_name, node) == "0"
+    assert (
+        node_pair_2.query(f"SELECT engine FROM system.databases WHERE name = '{db_name}'").strip()
+        == "Atomic"
+    )
+
+
+def test_j5_concurrent_create_if_not_exists(start_cluster):
+    # Every statement succeeds, whichever of them creates the database.
+    nodes = (node_pair_1, node_pair_2)
+    with ThreadPoolExecutor(max_workers=len(nodes)) as executor:
+        for i in range(10):
+            db_name = f"j5_db_{i}"
+            query = f"CREATE DATABASE IF NOT EXISTS {db_name}"
+            list(executor.map(lambda node: node.query(query, user="avnadmin"), nodes))
+
+            for node in nodes:
+                assert (
+                    node.query(f"SELECT engine FROM system.databases WHERE name = '{db_name}'").strip()
+                    == "Replicated"
+                )
+            # Access storage is local to a node here, so the grant is on the node whose statement
+            # created the database, and only there.
+            grants = [_grants_on("avnadmin", db_name, node) for node in nodes]
+            assert grants.count("0") == 1, grants
 
 
 def test_k_grant_shortcut_refuses_on_cluster(start_cluster):

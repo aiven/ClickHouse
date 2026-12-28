@@ -3564,7 +3564,7 @@ BlockIO InterpreterCreateQuery::createReplicatedDatabaseByClient()
 
     /// Model the new database on the reference one: reuse its unexpanded shard argument so every host
     /// expands it for itself, and its cluster-authentication collection so both agree on credentials.
-    /// No `IF NOT EXISTS`: a database created concurrently fails this statement, so no grant follows.
+    /// No `IF NOT EXISTS`: a database created concurrently fails the composed statement, so no grant follows.
     String create_db_query = "CREATE DATABASE " + backQuote(db_name) +
         " ON CLUSTER " + backQuote(cluster_database) +
         " ENGINE = Replicated("
@@ -3597,7 +3597,18 @@ BlockIO InterpreterCreateQuery::createReplicatedDatabaseByClient()
     if (!create_io.pipeline.completed())
         create_io.pipeline.complete(std::make_shared<EmptySink>(create_io.pipeline.getSharedHeader()));
     CompletedPipelineExecutor executor(create_io.pipeline);
-    executor.execute();
+    try
+    {
+        executor.execute();
+    }
+    catch (const Exception & e)
+    {
+        /// Another replica already has the database, or a concurrent statement created it first. That satisfies
+        /// `IF NOT EXISTS`, but the database is not ours, so return before the grant.
+        if (create.if_not_exists && e.code() == ErrorCodes::DATABASE_ALREADY_EXISTS)
+            return {};
+        throw;
+    }
 
     /// The caller gets the curated set in exchange for the `CREATE DATABASE` privilege they do not hold.
     String grant_query = "GRANT DEFAULT REPLICATED DATABASE PRIVILEGES ON " + backQuote(db_name) + ".* TO "
