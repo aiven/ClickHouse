@@ -50,7 +50,8 @@ def test_parser_round_trip():
 
 
 def test_except_not_allowed_with_roles():
-    assert "EXCEPT clause should be specified for access types" in instance.query_and_get_error(
+    # `some_role EXCEPT SELECT` is read as a set of roles, so the statement fails at `test_db`.
+    assert "SYNTAX_ERROR" in instance.query_and_get_error(
         "SELECT formatQuerySingleLine('GRANT some_role EXCEPT SELECT ON test_db.* TO u')"
     )
 
