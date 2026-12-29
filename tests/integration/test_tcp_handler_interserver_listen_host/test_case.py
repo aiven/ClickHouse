@@ -11,7 +11,7 @@ from helpers.cluster import ClickHouseCluster
 
 cluster = ClickHouseCluster(__file__)
 
-INTERSERVER_LISTEN_HOST = "10.0.0.10"
+INTERSERVER_LISTEN_HOST = "10.5.0.10"
 INTERSERVER_HTTP_PORT = 9009
 
 node_with_interserver_listen_host = cluster.add_instance(
