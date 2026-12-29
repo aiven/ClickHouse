@@ -273,6 +273,10 @@ std::shared_ptr<Aws::Auth::AWSAuthSignerProvider> createSignerProvider(
             ? Aws::Client::AWSAuthV4Signer::PayloadSigningPolicy::RequestDependent
             : Aws::Client::AWSAuthV4Signer::PayloadSigningPolicy::Never;
 
+    /// S3 signs the path as it is sent, unlike other AWS services, which escape it once more. `true` is the
+    /// default of the SDK, and gives a wrong signature for keys with special characters, such as a space.
+    constexpr bool url_escape_path = false;
+
     /// When signature delegation is configured, sign through the external service;
     /// otherwise fall back to the SDK's regular SigV4 signer.
     if (!signature_delegation_url.empty())
@@ -283,7 +287,7 @@ std::shared_ptr<Aws::Auth::AWSAuthSignerProvider> createSignerProvider(
             "s3",
             region,
             signing_policy,
-            /* urlEscapePath = */ true,
+            url_escape_path,
             Aws::Auth::AWSSigningAlgorithm::SIGV4);
 
         return std::make_shared<Aws::Auth::DefaultAuthSignerProvider>(delegated_signer);
@@ -293,7 +297,8 @@ std::shared_ptr<Aws::Auth::AWSAuthSignerProvider> createSignerProvider(
         credentials_provider,
         "s3",
         region,
-        signing_policy);
+        signing_policy,
+        url_escape_path);
 }
 
 }
