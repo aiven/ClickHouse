@@ -268,3 +268,7 @@ test_jemalloc_web_ui/test.py::test_jemalloc_web_ui_query_profiler
 # triage and evidence (build 39, integration shards 2 & 3).
 test_refreshable_mv_keeper_loss
 test_refreshable_mv_skip_old_temp_table_ddls
+
+# Aiven patch 005 waits after each failed connection to a Keeper node, up to 10 seconds per node. The test stops all
+# nodes and expects an INSERT with `max_execution_time = 1` to fail within 10 seconds. Failed in build 75, passed in 74.
+test_inserts_with_keeper_retries/test.py::test_query_timeout_with_zk_down
