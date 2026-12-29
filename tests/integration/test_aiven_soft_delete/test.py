@@ -39,7 +39,7 @@ from helpers.cluster import ClickHouseCluster
 
 cluster = ClickHouseCluster(__file__)
 
-node = cluster.add_instance("node")
+node = cluster.add_instance("node", main_configs=["configs/custom_local_disks.xml"])
 
 # Both directories live inside the node container (under the server data dir),
 # so they are inspectable via exec_in_container.

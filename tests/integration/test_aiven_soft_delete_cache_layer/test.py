@@ -32,7 +32,7 @@ from helpers.cluster import ClickHouseCluster
 
 cluster = ClickHouseCluster(__file__)
 
-node = cluster.add_instance("node")
+node = cluster.add_instance("node", main_configs=["configs/custom_local_disks.xml"])
 
 # One object-storage + marker + cache directory triple per removal path so the
 # per-test survival/marker sets never mix.
