@@ -230,6 +230,21 @@ test_naive_bayes_bad_models
 test_backward_compatibility
 
 # ============================================================================
+# 26.3.86.10 — new upstream tests that contradict Aiven patches.
+# ----------------------------------------------------------------------------
+# Patches 021 and 036: the MySQL dictionary source must use a named collection.
+test_dictionaries_mysql/test.py::test_enable_local_infile_xml_dict
+test_storage_mysql/test.py::test_no_backslash_escapes_sql_mode
+#
+# Patch 022: a user cannot modify themselves. That includes a row policy that
+# applies to the current user, and `SET DEFAULT ROLE ... TO CURRENT_USER`.
+test_backup_restore_new/test.py::test_restore_row_policy_replace_requires_scoped_drop
+test_readonly_restricts_set_role/test.py::test_set_default_role_allowed_at_default_settings
+#
+# Patch N05: the `/jemalloc` page is disabled.
+test_jemalloc_web_ui/test.py::test_jemalloc_web_ui_query_profiler
+
+# ============================================================================
 # !!! TEMPORARY — KNOWN REAL BUGS, MUST BE FIXED AND RE-ENABLED !!!
 # ----------------------------------------------------------------------------
 # These are NOT expected-behavior shifts and NOT environment flakes: they are
