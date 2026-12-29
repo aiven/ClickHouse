@@ -46,6 +46,7 @@
 #include <Parsers/parseQuery.h>
 #include <Processors/Sinks/EmptySink.h>
 #include <Storages/AlterCommands.h>
+#include <Storages/MergeTree/MergeTreeSettings.h>
 #include <Storages/PartitionCommands.h>
 #include <Storages/StorageKeeperMap.h>
 #include <Storages/StorageProxy.h>
@@ -1454,9 +1455,14 @@ void DatabaseReplicated::checkQueryValid(const ASTPtr & query, ContextPtr query_
             const auto & alter_command = command->as<ASTAlterCommand&>();
             if (alter_command.settings_changes != nullptr)
             {
+                /// Other engines have settings too, for example `S3Queue`. The name of the setting decides, and not
+                /// the engine of the table, because the table can be replaced before the query is executed.
+                SettingsChanges merge_tree_changes;
+                for (const auto & change : alter_command.settings_changes->as<const ASTSetQuery &>().changes)
+                    if (MergeTreeSettings::hasBuiltin(change.name))
+                        merge_tree_changes.push_back(change);
                 query_context->checkMergeTreeSettingsConstraints(
-                    query_context->getReplicatedMergeTreeSettings(),
-                    alter_command.settings_changes->as<const ASTSetQuery &>().changes);
+                    query_context->getReplicatedMergeTreeSettings(), merge_tree_changes);
             }
         }
     }
