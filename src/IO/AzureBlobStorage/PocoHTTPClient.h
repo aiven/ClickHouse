@@ -53,7 +53,7 @@ struct PocoAzureHTTPClientConfiguration
 
     /// Per-disk custom CA bundle path (<ca_path> in the Azure disk config).
     /// When set, TLS to this endpoint is verified against this bundle alone.
-    std::optional<String> ca_path;
+    std::optional<String> ca_path = std::nullopt;
 };
 
 /// ClickHouse "native" HTTP client for Azure Blob Storage, based on Poco HTTP client.
