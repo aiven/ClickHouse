@@ -68,6 +68,13 @@ row_level
 # TO ALL` while testing PREWHERE; `TO ALL` includes `default` -> Code: 497 in
 # checkProtectedTargets. Name has no row-policy substring, so list explicitly.
 02559_multiple_read_steps_in_prewhere
+# Build 74 (26.3.86.10): four new upstream tests. The first two create a row policy for `default` in a
+# test about something else. 05078 changes the current user with `CREATE OR REPLACE`. 05999 creates a row
+# policy `TO ALL`; the secrets it prints before that point are hidden.
+05402_mv_source_table_in_hidden_filters
+04408_lazy_materialization_part_offset_prewhere
+05078_create_or_replace_access_entity_requires_drop
+05999_hide_secrets_in_expressions_outside_of_ast_children
 # Golden output shift (same patch 022): `SHOW PRIVILEGES` now lists the Aiven-added
 # `PROTECTED ACCESS MANAGEMENT ['PROTECTED'] GLOBAL ALL` privilege, which the upstream
 # reference predates -> result differs. Intended addition, not a regression.
@@ -127,3 +134,19 @@ row_level
 01710_projections
 02012_get_server_port
 03547_analyzer_correlated_columns_check_bug
+
+# ============================================================================
+# New upstream tests in 26.3.86.10 that use something our patches do not allow (build 74).
+# ----------------------------------------------------------------------------
+# Patches 021 and 036: a MySQL dictionary must use a named collection. These tests put the host and the
+# password in the dictionary: `MySQL dictionary source configuration must use a named collection`.
+05229_mysql_dictionary_enable_local_infile
+05493_mysql_host_connector_syntax
+05871_dictionary_external_source_queries_select_only
+05872_dictionary_external_source_queries_syntax
+06004_mysql_direct_dictionary_reload_during_read
+# Patch 061: `ClickHouseDictionarySource supports only secure connections`, and the test uses the plain port.
+05876_dictionary_remote_source_over_distributed_with_secret
+# Patch 011: `SHOW CREATE TABLE` and `create_table_query` need `CREATE TABLE`. The test user has only `SELECT`,
+# so it sees no definition at all, and the test expects one with `[HIDDEN]` in it.
+05447_azure_sas_url_hidden_in_table_function
