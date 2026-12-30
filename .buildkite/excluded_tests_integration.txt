@@ -269,6 +269,14 @@ test_jemalloc_web_ui/test.py::test_jemalloc_web_ui_query_profiler
 test_refreshable_mv_keeper_loss
 test_refreshable_mv_skip_old_temp_table_ddls
 
-# Aiven patch 005 waits after each failed connection to a Keeper node, up to 10 seconds per node. The test stops all
-# nodes and expects an INSERT with `max_execution_time = 1` to fail within 10 seconds. Failed in build 75, passed in 74.
+# ============================================================================
+# Aiven patch 005: longer retries of connections to Keeper.
+# ----------------------------------------------------------------------------
+# The patch waits after each failed connection to a Keeper node, 100 ms at first and up to 10 seconds. With three
+# unreachable nodes in the configuration, one connection attempt waits for 123 seconds. Our services configure one node,
+# which gives 6 seconds.
+#  - test_query_timeout_with_zk_down stops all nodes and expects an INSERT to give up within 10 seconds.
+#  - test_alternative_keeper_config runs Keeper inside the three servers, which wait for each other when they start. It
+#    takes 139 seconds instead of 17, and sometimes fails with `Operation timeout`.
 test_inserts_with_keeper_retries/test.py::test_query_timeout_with_zk_down
+test_alternative_keeper_config
