@@ -53,6 +53,7 @@
 #include <Common/TLDListsHolder.h>
 #include <Common/Config/AbstractConfigurationComparison.h>
 #include <Common/Config/ConfigHelper.h>
+#include <Common/Config/ConfigProcessor.h>
 #include <Common/assertProcessUserMatchesDataOwner.h>
 #include <Common/makeSocketAddress.h>
 #include <Common/FailPoint.h>
@@ -372,6 +373,8 @@ namespace ServerSetting
     extern const ServerSettingsUInt64 page_cache_max_size;
     extern const ServerSettingsDouble page_cache_free_memory_ratio;
     extern const ServerSettingsUInt64 page_cache_shards;
+    extern const ServerSettingsUInt64 max_bytes_to_merge_override;
+    extern const ServerSettingsUInt64 max_bytes_to_mutate_override;
     extern const ServerSettingsUInt64 os_cpu_busy_time_threshold;
     extern const ServerSettingsFloat min_os_cpu_wait_time_ratio_to_drop_connection;
     extern const ServerSettingsFloat max_os_cpu_wait_time_ratio_to_drop_connection;
@@ -479,6 +482,25 @@ namespace fs = std::filesystem;
 
 int mainEntryClickHouseServer(int argc, char ** argv)
 {
+#if !ALLOW_NON_ROOT_WRITABLE_CONFIG
+    /// Read from the environment, which is set by whoever starts the server, never from the config it protects.
+    const char * allow_writable_config = getenv("CLICKHOUSE_ALLOW_NON_ROOT_WRITABLE_CONFIG"); // NOLINT(concurrency-mt-unsafe)
+    if (allow_writable_config && 0 == strcmp(allow_writable_config, "1"))
+    {
+        std::cerr << "Warning: config file ownership checks are disabled by CLICKHOUSE_ALLOW_NON_ROOT_WRITABLE_CONFIG=1.\n";
+    }
+    else
+    {
+        /// Root could rewrite the root-owned config, so the ownership check below would protect nothing.
+        if (geteuid() == 0)
+        {
+            std::cerr << "This build of clickhouse-server must not run as root. Use `clickhouse su` or the container's `--user`.\n";
+            return 1;
+        }
+        DB::ConfigProcessor::setRequireRootOwnedConfigFiles(true);
+    }
+#endif
+
     DB::Server app;
 
     /// Do not fork separate process from watchdog if we attached to terminal.
@@ -2272,6 +2294,8 @@ try
             global_context->setMaxPendingMutationsToWarn(new_server_settings[ServerSetting::max_pending_mutations_to_warn]);
             global_context->setMaxPendingMutationsExecutionTimeToWarn(new_server_settings[ServerSetting::max_pending_mutations_execution_time_to_warn]);
             global_context->getAccessControl().setAllowTierSettings(new_server_settings[ServerSetting::allow_feature_tier]);
+            global_context->setMaxBytesToMergeOverride(new_server_settings[ServerSetting::max_bytes_to_merge_override]);
+            global_context->setMaxBytesToMutateOverride(new_server_settings[ServerSetting::max_bytes_to_mutate_override]);
             global_context->setUsersToIgnoreEarlyMemoryLimitCheck(new_server_settings[ServerSetting::users_to_ignore_early_memory_limit_check]);
             global_context->allowSystemAllocateMemory(config().getBool("allow_system_allocate_memory", false));
 
@@ -2444,6 +2468,10 @@ try
             global_context->updateQueryConditionCacheConfiguration(config());
 
 #if USE_SSL
+            /// Refresh the default server certificate explicitly. tryReloadAll() only covers
+            /// contexts that are already registered, and 26.3 still needs to reload client
+            /// and other registered certificate contexts as well.
+            CertificateReloader::instance().tryLoad(config());
             CertificateReloader::instance().tryReloadAll(config());
 #endif
             CompressionCodecEncrypted::Configuration::instance().tryLoad(config(), "encryption_codecs");

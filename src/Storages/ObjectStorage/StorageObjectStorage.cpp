@@ -122,7 +122,7 @@ StorageObjectStorage::StorageObjectStorage(
     ASTPtr order_by_,
     bool is_table_function_,
     bool lazy_init)
-    : IStorage(table_id_)
+    : IStorage(table_id_, nullptr, configuration_->getNamedCollection())
     , configuration(configuration_)
     , object_storage(object_storage_)
     , format_settings(format_settings_)
@@ -318,6 +318,8 @@ VirtualColumnsDescription StorageObjectStorage::createVirtualColumns(
         configuration->partition_strategy_type,
         sample_path);
 }
+
+std::optional<String> StorageObjectStorage::getNamedCollection() const { return configuration->getNamedCollection(); }
 
 String StorageObjectStorage::getName() const
 {
@@ -578,7 +580,8 @@ void StorageObjectStorage::read(
     }
 
     if (distributed_processing && local_context->getSettingsRef()[Setting::max_streams_for_files_processing_in_cluster_functions])
-        num_streams = local_context->getSettingsRef()[Setting::max_streams_for_files_processing_in_cluster_functions];
+        num_streams = clampClusterFunctionNumStreams(
+            local_context->getSettingsRef()[Setting::max_streams_for_files_processing_in_cluster_functions]);
 
     /// For data lake we did update in getExternalDynamicMetadata.
     if (!is_table_function && !configuration->isDataLakeConfiguration())

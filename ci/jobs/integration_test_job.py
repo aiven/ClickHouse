@@ -1,5 +1,6 @@
 import argparse
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -103,6 +104,46 @@ def _start_docker_in_docker():
     print(f"Started docker-in-docker asynchronously with PID {dockerd_proc.pid}")
 
 
+def _get_large_images(test_modules: List[str]) -> List[str]:
+    """Images of several GB that the given test modules use."""
+    compose_dir = Path("./tests/integration/compose")
+    compose_files = {
+        "with_iceberg_catalog=True": "docker_compose_iceberg_rest_catalog.yml",
+        "with_hms_catalog=True": "docker_compose_iceberg_hms_catalog.yml",
+    }
+    unity_image = "clickhouse/integration-test-with-unity-catalog"
+
+    images = set()
+    for module in test_modules:
+        source = (Path("./tests/integration") / module.split("::")[0]).read_text()
+        for option, compose_file in compose_files.items():
+            if option not in source:
+                continue
+            # A test can name another compose file in `extra_parameters`.
+            for name in re.findall(r"docker_compose_\w+\.yml", source) or [compose_file]:
+                images.update(
+                    re.findall(
+                        r"^\s*image:\s*(\S+)",
+                        (compose_dir / name).read_text(),
+                        re.MULTILINE,
+                    )
+                )
+        if unity_image in source:
+            images.add(f"{unity_image}:{os.environ[IMAGES_ENV[unity_image]]}")
+    return sorted(images)
+
+
+def _pull_large_images(test_modules: List[str]):
+    """Pull large images before the tests start.
+
+    Otherwise the first test that needs such an image pulls it. That takes longer than the timeout of 180 seconds
+    in `ClickHouseCluster.start`, and while the image is unpacked, Keeper times out in the tests that run in parallel.
+    """
+    for image in _get_large_images(test_modules):
+        # Not strict: if this fails, the test tries again.
+        Shell.check(f"docker pull --quiet {image}", verbose=True, retries=3)
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description="ClickHouse Build Job")
     parser.add_argument("--options", help="Job parameters: ...")
@@ -136,6 +177,17 @@ def parse_args():
         help="Optional. Path to custom server config",
         type=str,
         default="",
+    )
+    parser.add_argument(
+        "--skip",
+        help=(
+            "Optional. Space-separated patterns to exclude. A pattern with '::' "
+            "(a pytest nodeID) is passed to pytest as --deselect, keeping the rest "
+            "of the module; a bare suite/module name drops that whole test file."
+        ),
+        default=[],
+        nargs="+",
+        action="extend",
     )
     parser.add_argument(
         "--workers",
@@ -608,6 +660,29 @@ tar -czf ./ci/tmp/logs.tar.gz \
         sequential_test_modules = []
         assert not is_sequential
 
+    # Opt-in exclusions (forwarded from `praktika run ... --skip`). Used for tests
+    # that are not product bugs but cannot pass in this environment (e.g. they
+    # `docker compose pull` helper images from external registries the runner
+    # cannot reach). A nodeID pattern ("module::test") becomes a pytest --deselect
+    # so the rest of the module still runs; a bare suite/module name drops the file.
+    deselect_option = ""
+    if args.skip:
+        nodeid_skips = [s for s in args.skip if "::" in s]
+        module_skips = [s for s in args.skip if "::" not in s]
+        if module_skips:
+            before = len(parallel_test_modules) + len(sequential_test_modules)
+            parallel_test_modules = [
+                m for m in parallel_test_modules if not any(s in m for s in module_skips)
+            ]
+            sequential_test_modules = [
+                m for m in sequential_test_modules if not any(s in m for s in module_skips)
+            ]
+            after = len(parallel_test_modules) + len(sequential_test_modules)
+            print(f"NOTE: --skip dropped {before - after} test module(s): {module_skips}")
+        if nodeid_skips:
+            print(f"NOTE: --skip deselecting test case(s): {nodeid_skips}")
+            deselect_option = " ".join(f"--deselect {n}" for n in nodeid_skips)
+
     # Setup environment variables for tests
     for image_name, env_name in IMAGES_ENV.items():
         tag = info.docker_tag(image_name)
@@ -616,6 +691,8 @@ tar -czf ./ci/tmp/logs.tar.gz \
             os.environ[env_name] = tag
         else:
             assert False, f"No tag found for image [{image_name}]"
+
+    _pull_large_images(parallel_test_modules + sequential_test_modules)
 
     test_env = {
         "CLICKHOUSE_TESTS_BASE_CONFIG_DIR": clickhouse_server_config_dir,
@@ -680,7 +757,7 @@ tar -czf ./ci/tmp/logs.tar.gz \
         for attempt in range(module_repeat_cnt):
             log_file = f"{temp_path}/pytest_parallel.log"
             test_result_parallel = run_pytest_and_collect_results(
-                command=f"{' '.join(parallel_test_modules)} --report-log-exclude-logs-on-passed-tests -n {workers} --dist=loadfile --tb=short {repeat_option} --session-timeout={session_timeout_parallel}",
+                command=f"{' '.join(parallel_test_modules)} {deselect_option} --report-log-exclude-logs-on-passed-tests -n {workers} --dist=loadfile --tb=short {repeat_option} --session-timeout={session_timeout_parallel}",
                 env=test_env,
                 report_name="parallel",
                 timeout=session_timeout_parallel + 600,
@@ -710,7 +787,7 @@ tar -czf ./ci/tmp/logs.tar.gz \
     if sequential_test_modules and fail_num < MAX_FAILS_BEFORE_DROP and not has_error:
         for attempt in range(module_repeat_cnt):
             test_result_sequential = run_pytest_and_collect_results(
-                command=f"{' '.join(sequential_test_modules)} --report-log-exclude-logs-on-passed-tests --tb=short {repeat_option} -n 1 --dist=loadfile --session-timeout={session_timeout_sequential}",
+                command=f"{' '.join(sequential_test_modules)} {deselect_option} --report-log-exclude-logs-on-passed-tests --tb=short {repeat_option} -n 1 --dist=loadfile --session-timeout={session_timeout_sequential}",
                 env=test_env,
                 report_name="sequential",
                 timeout=session_timeout_sequential + 600,

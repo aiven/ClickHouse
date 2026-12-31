@@ -5,6 +5,7 @@
 #if USE_AZURE_BLOB_STORAGE
 
 #include <Common/assert_cast.h>
+#include <Common/typeid_cast.h>
 #include <Storages/ObjectStorage/Azure/Configuration.h>
 #include <azure/storage/common/storage_credential.hpp>
 #include <Storages/NamedCollectionsHelpers.h>
@@ -20,6 +21,7 @@
 #include <azure/identity/workload_identity_credential.hpp>
 #include <azure/identity/client_secret_credential.hpp>
 #include <Core/Settings.h>
+#include <Core/ServerSettings.h>
 #include <Common/RemoteHostFilter.h>
 #include <Parsers/ASTIdentifier.h>
 #include <Parsers/ASTFunction.h>
@@ -38,6 +40,11 @@ namespace Setting
     extern const SettingsBool azure_truncate_on_insert;
     extern const SettingsSchemaInferenceMode schema_inference_mode;
     extern const SettingsBool schema_inference_use_cache_for_azure;
+}
+
+namespace ServerSetting
+{
+    extern const ServerSettingsBool aiven_skip_azure_container_creation;
 }
 
 namespace ErrorCodes
@@ -98,6 +105,13 @@ ObjectStoragePtr StorageAzureConfiguration::createObjectStorage(ContextPtr conte
     assertInitialized();
     check(context);
 
+    /// Aiven (patch 028): when the operator has pre-provisioned the container out of band,
+    /// short-circuit the create-time existence probe (GetProperties) and creation attempt
+    /// (CreateBlobContainer) by asserting the container already exists. Gated default-off so
+    /// upstream auto-create-on-CREATE behavior is preserved unless explicitly enabled.
+    if (context->getServerSettings()[ServerSetting::aiven_skip_azure_container_creation])
+        connection_params.endpoint.container_already_exists = true;
+
     auto settings = AzureBlobStorage::getRequestSettings(context->getSettingsRef());
     auto client = AzureBlobStorage::getContainerClient(connection_params, is_readonly);
 
@@ -156,6 +170,7 @@ AzureBlobStorage::ConnectionParams getAzureConnectionParams(
     }
 
     connection_params.client_options = AzureBlobStorage::getClientOptions(local_context, local_context->getSettingsRef(), *request_settings, /*for_disk=*/ false);
+    connection_params.delegated_signature = AzureBlobStorage::isDelegatedSignature(*request_settings);
     return connection_params;
 }
 
@@ -329,9 +344,17 @@ bool AzureStorageParsedArguments::collectCredentials(
 
 void AzureStorageParsedArguments::fromDisk(DiskPtr disk, ASTs & args, ContextPtr context, bool with_structure)
 {
-    const auto & azure_object_storage = assert_cast<const AzureObjectStorage &>(*disk->getObjectStorage());
+    auto object_storage = disk->getObjectStorage();
+    /// Layered disks (`soft_delete`, cache) report type Azure but wrap the Azure object storage.
+    const auto * azure_object_storage = typeid_cast<const AzureObjectStorage *>(object_storage.get());
+    if (!azure_object_storage)
+        throw Exception(
+            ErrorCodes::BAD_ARGUMENTS,
+            "Disk `{}` cannot be used as a table storage: its object storage is `{}`, but a plain Azure object storage is required",
+            disk->getName(),
+            object_storage->getName());
 
-    connection_params = azure_object_storage.getConnectionParameters();
+    connection_params = azure_object_storage->getConnectionParameters();
     ParseFromDiskResult parsing_result = parseFromDisk(args, with_structure, context, disk->getPath());
 
     blob_path = "/" + parsing_result.path_suffix;
@@ -861,6 +884,7 @@ void StorageAzureConfiguration::fromNamedCollection(const NamedCollection & coll
     parsed_arguments.fromNamedCollection(collection, context);
     initializeFromParsedArguments(parsed_arguments);
     setPaths({parsed_arguments.blob_path});
+    named_collection = collection.getName();
 }
 
 void StorageAzureConfiguration::fromAST(ASTs & engine_args, ContextPtr context, bool with_structure)

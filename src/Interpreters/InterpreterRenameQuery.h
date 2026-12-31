@@ -63,6 +63,8 @@ public:
 
     void extendQueryLogElemImpl(QueryLogElement & elem, const ASTPtr & ast, ContextPtr) const override;
 
+    void setInternal(bool value) { internal = value; }
+
     bool renamedInsteadOfExchange() const { return renamed_instead_of_exchange; }
 
 private:
@@ -80,6 +82,7 @@ private:
     ASTPtr query_ptr;
     bool renamed_instead_of_exchange{false};
     bool skip_row_policy_check{false};
+    bool internal{false};
 };
 
 }

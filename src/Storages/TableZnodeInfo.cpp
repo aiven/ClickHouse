@@ -189,11 +189,15 @@ TableZnodeInfo TableZnodeInfo::resolve(
     /// to make possible copying metadata files between replicas.
     Macros::MacroExpansionInfo info;
     info.table_id = table_id;
-    if (is_replicated_database)
+    if (is_replicated_database || query.attach)
     {
-        auto database = DatabaseCatalog::instance().getDatabase(table_id.database_name);
-        info.shard = getReplicatedDatabaseShardName(database);
-        info.replica = getReplicatedDatabaseReplicaName(database);
+        /// Tables of any database engine are attached at startup, and only `Replicated` has a shard and a replica name.
+        auto database = DatabaseCatalog::instance().tryGetDatabase(table_id.database_name);
+        if (database && database->getEngineName() == "Replicated")
+        {
+            info.shard = getReplicatedDatabaseShardName(database);
+            info.replica = getReplicatedDatabaseReplicaName(database);
+        }
     }
     if (!allow_uuid_macro)
         info.table_id.uuid = UUIDHelpers::Nil;

@@ -119,6 +119,8 @@ public:
 
     void setReadOnly(const String & path) override;
 
+    void setReadOnlyAndCreateHardLink(const String & src_path, const String & dst_path) override;
+
     void createDirectory(const String & path) override;
 
     void createDirectories(const String & path) override;
@@ -220,6 +222,8 @@ public:
     /// There can be any number of cache layers:
     /// DiskObjectStorage(CachedObjectStorage(...CacheObjectStorage(S3ObjectStorage)...))
     DiskObjectStoragePtr wrapWithCache(FileCachePtr cache, const FileCacheSettings & cache_settings, const String & layer_name) const;
+
+    bool supportsLayers() const override { return true; }
 
     /// Get names of all cache layers. Name is how cache is defined in configuration file.
     NameSet getCacheLayersNames() const override;

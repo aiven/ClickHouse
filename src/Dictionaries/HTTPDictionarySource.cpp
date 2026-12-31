@@ -23,6 +23,12 @@ namespace DB
 namespace ErrorCodes
 {
     extern const int SUPPORT_IS_DISABLED;
+    extern const int UNSUPPORTED_METHOD;
+}
+
+namespace ServerSetting
+{
+    extern const ServerSettingsBool enforce_https_for_url_storage;
 }
 
 static const UInt64 max_block_size = 8192;
@@ -61,10 +67,9 @@ HTTPDictionarySource::HTTPDictionarySource(const HTTPDictionarySource & other)
 
 QueryPipeline HTTPDictionarySource::createWrappedBuffer(std::unique_ptr<ReadWriteBufferFromHTTP> http_buffer_ptr)
 {
-    Poco::URI uri(configuration.url);
     String http_request_compression_method_str = http_buffer_ptr->getCompressionMethod();
     auto in_ptr_wrapped
-        = wrapReadBufferWithCompressionMethod(std::move(http_buffer_ptr), chooseCompressionMethod(uri.getPath(), http_request_compression_method_str));
+        = wrapReadBufferWithCompressionMethod(std::move(http_buffer_ptr), chooseCompressionMethod(configuration.url.getPath(), http_request_compression_method_str));
     auto source = context->getInputFormat(configuration.format, *in_ptr_wrapped, sample_block, max_block_size);
     source->addBuffer(std::move(in_ptr_wrapped));
     return QueryPipeline(std::move(source));
@@ -99,9 +104,7 @@ BlockIO HTTPDictionarySource::loadAll()
     LOG_TRACE(log, "loadAll {}", toString());
     checkCredentials();
 
-    Poco::URI uri(configuration.url);
-
-    auto buf = BuilderRWBufferFromHTTP(uri)
+    auto buf = BuilderRWBufferFromHTTP(configuration.url)
                    .withConnectionGroup(HTTPConnectionGroupType::STORAGE)
                    .withSettings(context->getReadSettings())
                    .withTimeouts(timeouts)
@@ -116,7 +119,7 @@ BlockIO HTTPDictionarySource::loadAll()
 BlockIO HTTPDictionarySource::loadUpdatedAll()
 {
     checkCredentials();
-    Poco::URI uri(configuration.url);
+    Poco::URI uri = configuration.url;
     getUpdateFieldAndDate(uri);
     String masked_uri = uri.toString();
     maskURICredentials(masked_uri);
@@ -150,9 +153,7 @@ BlockIO HTTPDictionarySource::loadIds(const VectorWithMemoryTracking<UInt64> & i
         out_buffer.finalize();
     };
 
-    Poco::URI uri(configuration.url);
-
-    auto buf = BuilderRWBufferFromHTTP(uri)
+    auto buf = BuilderRWBufferFromHTTP(configuration.url)
                    .withConnectionGroup(HTTPConnectionGroupType::STORAGE)
                    .withMethod(Poco::Net::HTTPRequest::HTTP_POST)
                    .withSettings(context->getReadSettings())
@@ -182,9 +183,7 @@ BlockIO HTTPDictionarySource::loadKeys(const Columns & key_columns, const Vector
         out_buffer.finalize();
     };
 
-    Poco::URI uri(configuration.url);
-
-    auto buf = BuilderRWBufferFromHTTP(uri)
+    auto buf = BuilderRWBufferFromHTTP(configuration.url)
                    .withConnectionGroup(HTTPConnectionGroupType::STORAGE)
                    .withMethod(Poco::Net::HTTPRequest::HTTP_POST)
                    .withSettings(context->getReadSettings())
@@ -222,7 +221,7 @@ DictionarySourcePtr HTTPDictionarySource::clone() const
 std::string HTTPDictionarySource::toString() const
 {
     /// Shown in `system.dictionaries` and in the logs.
-    String uri = Poco::URI(configuration.url).toString();
+    String uri = configuration.url.toString();
     maskURICredentials(uri);
     return uri;
 }
@@ -316,13 +315,16 @@ void registerDictionarySourceHTTP(DictionarySourceFactory & factory)
 
         auto configuration = HTTPDictionarySource::Configuration
         {
-            .url = uri,
+            .url = Poco::URI(uri),
             .format = format,
             .update_field = config.getString(settings_config_prefix + ".update_field", ""),
             .update_lag = config.getUInt64(settings_config_prefix + ".update_lag", 1),
             .header_entries = std::move(header_entries),
             .created_from_ddl = created_from_ddl
         };
+
+        if (context->getServerSettings()[ServerSetting::enforce_https_for_url_storage] && configuration.url.getScheme() != "https")
+            throw Exception(ErrorCodes::UNSUPPORTED_METHOD, "Only https scheme is supported for HTTPDictionarySource");
 
         return std::make_unique<HTTPDictionarySource>(dict_struct, configuration, credentials, sample_block, context);
     };
