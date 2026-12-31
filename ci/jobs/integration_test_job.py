@@ -1,5 +1,6 @@
 import argparse
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -101,6 +102,46 @@ def _start_docker_in_docker():
             )
         time.sleep(2)
     print(f"Started docker-in-docker asynchronously with PID {dockerd_proc.pid}")
+
+
+def _get_large_images(test_modules: List[str]) -> List[str]:
+    """Images of several GB that the given test modules use."""
+    compose_dir = Path("./tests/integration/compose")
+    compose_files = {
+        "with_iceberg_catalog=True": "docker_compose_iceberg_rest_catalog.yml",
+        "with_hms_catalog=True": "docker_compose_iceberg_hms_catalog.yml",
+    }
+    unity_image = "clickhouse/integration-test-with-unity-catalog"
+
+    images = set()
+    for module in test_modules:
+        source = (Path("./tests/integration") / module.split("::")[0]).read_text()
+        for option, compose_file in compose_files.items():
+            if option not in source:
+                continue
+            # A test can name another compose file in `extra_parameters`.
+            for name in re.findall(r"docker_compose_\w+\.yml", source) or [compose_file]:
+                images.update(
+                    re.findall(
+                        r"^\s*image:\s*(\S+)",
+                        (compose_dir / name).read_text(),
+                        re.MULTILINE,
+                    )
+                )
+        if unity_image in source:
+            images.add(f"{unity_image}:{os.environ[IMAGES_ENV[unity_image]]}")
+    return sorted(images)
+
+
+def _pull_large_images(test_modules: List[str]):
+    """Pull large images before the tests start.
+
+    Otherwise the first test that needs such an image pulls it. That takes longer than the timeout of 180 seconds
+    in `ClickHouseCluster.start`, and while the image is unpacked, Keeper times out in the tests that run in parallel.
+    """
+    for image in _get_large_images(test_modules):
+        # Not strict: if this fails, the test tries again.
+        Shell.check(f"docker pull --quiet {image}", verbose=True, retries=3)
 
 
 def parse_args():
@@ -650,6 +691,8 @@ tar -czf ./ci/tmp/logs.tar.gz \
             os.environ[env_name] = tag
         else:
             assert False, f"No tag found for image [{image_name}]"
+
+    _pull_large_images(parallel_test_modules + sequential_test_modules)
 
     test_env = {
         "CLICKHOUSE_TESTS_BASE_CONFIG_DIR": clickhouse_server_config_dir,
